@@ -87,6 +87,7 @@ alter table public.jackpot_predictions enable row level security;
 alter table public.vyro_league_games enable row level security;
 alter table public.admin_settings enable row level security;
 revoke insert, update, delete on public.transactions from public, anon, authenticated;
+grant select on public.account_profiles to service_role;
 
 drop policy if exists "Users read own profile" on public.account_profiles;
 create policy "Users read own profile" on public.account_profiles for select using (auth.uid() = user_id);

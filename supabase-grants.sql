@@ -3,6 +3,7 @@
 grant usage on schema public to anon, authenticated;
 
 grant select on public.account_profiles to authenticated;
+grant select on public.account_profiles to service_role;
 revoke update on public.account_profiles from authenticated;
 grant update (email, full_name, phone) on public.account_profiles to authenticated;
 grant select on public.account_profiles to anon;

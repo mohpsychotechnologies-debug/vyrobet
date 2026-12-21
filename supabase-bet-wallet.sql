@@ -27,6 +27,7 @@ create unique index if not exists transactions_provider_reference_uidx
   on public.transactions(provider_reference)
   where provider_reference is not null;
 revoke insert, update, delete on public.transactions from public, anon, authenticated;
+grant select on public.account_profiles to service_role;
 
 create table if not exists public.mpesa_callback_events (
   provider_reference text primary key,
