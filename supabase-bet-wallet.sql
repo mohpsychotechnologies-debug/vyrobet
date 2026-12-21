@@ -1,5 +1,63 @@
 -- Run this in the Supabase SQL editor after supabase-schema.sql.
--- Automatic sportsbook settlement also requires deploying the Edge Function and cron SQL.
+-- Automatic sportsbook and SRL settlement also requires deploying the Edge Function and cron SQL.
+-- Admin user deactivation and deletion require deploying admin-manage-user-account.
+-- Registration bonuses require deploying the /api/bonus-bet server route and applying
+-- supabase-registration-bonus.sql before enabling the bonus UI.
+-- Manual deposit reconciliation requires applying supabase-deposit-reconciliation.sql.
+
+alter table public.account_profiles
+  add column if not exists is_active boolean not null default true;
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.account_profiles
+    where user_id = auth.uid()
+      and is_admin = true
+      and is_active = true
+  );
+$$;
+
+create or replace function public.is_active_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.account_profiles
+    where user_id = auth.uid()
+      and is_active = true
+  );
+$$;
+
+grant execute on function public.is_active_user() to authenticated;
+
+drop policy if exists "Users read own profile" on public.account_profiles;
+create policy "Users read own profile" on public.account_profiles
+  for select using (auth.uid() = user_id);
+drop policy if exists "Users update own profile" on public.account_profiles;
+create policy "Users update own profile" on public.account_profiles
+  for update using (auth.uid() = user_id and public.is_active_user())
+  with check (auth.uid() = user_id and public.is_active_user());
+drop policy if exists "Users read own transactions" on public.transactions;
+create policy "Users read own transactions" on public.transactions
+  for select using (auth.uid() = user_id and public.is_active_user());
+drop policy if exists "Users read own bets" on public.bets;
+create policy "Users read own bets" on public.bets
+  for select using (auth.uid() = user_id and public.is_active_user());
+drop policy if exists "Users manage own jackpot predictions" on public.jackpot_predictions;
+create policy "Users manage own jackpot predictions" on public.jackpot_predictions
+  for all using (auth.uid() = user_id and public.is_active_user())
+  with check (auth.uid() = user_id and public.is_active_user());
 
 alter table public.bets
   add column if not exists category text not null default 'Sportsbook',
@@ -67,6 +125,7 @@ declare
   v_phone text;
   v_registered_phone text;
   v_balance numeric(14,2);
+  v_is_active boolean;
   v_inserted public.transactions;
   v_winnings_total numeric(14,2);
   v_withdrawn_today numeric(14,2);
@@ -94,13 +153,16 @@ begin
     raise exception 'Enter a valid Kenyan mobile number';
   end if;
 
-  select balance, phone
-  into v_balance, v_registered_phone
+  select balance, phone, is_active
+  into v_balance, v_registered_phone, v_is_active
   from public.account_profiles
   where user_id = v_user_id
   for update;
   if not found then
     raise exception 'Account profile not found';
+  end if;
+  if not v_is_active then
+    raise exception 'Account deactivated';
   end if;
   v_registered_phone := regexp_replace(coalesce(v_registered_phone, ''), '[[:space:]()-]', '', 'g');
   if v_registered_phone ~ '^0[17][0-9]{8}$' then
@@ -181,6 +243,11 @@ begin
   if p_user_id is null or p_external_reference is null or btrim(p_external_reference) = ''
     or p_amount is null or p_amount <= 0 then
     raise exception 'Invalid M-Pesa deposit request';
+  end if;
+  if not exists (
+    select 1 from public.account_profiles where user_id = p_user_id and is_active = true
+  ) then
+    raise exception 'Account deactivated or not found';
   end if;
   v_amount := round(p_amount, 2);
   v_phone := regexp_replace(coalesce(p_phone, ''), '[[:space:]()-]', '', 'g');
@@ -384,6 +451,7 @@ declare
   v_phone text;
   v_amount numeric(14,2);
   v_balance numeric(14,2);
+  v_is_active boolean;
   v_winnings numeric(14,2);
   v_withdrawn numeric(14,2);
   v_withdrawn_today numeric(14,2);
@@ -402,12 +470,15 @@ begin
   elsif v_phone !~ '^\+254[17][0-9]{8}$' then
     raise exception 'Enter a valid Kenyan mobile number';
   end if;
-  select balance into v_balance
+  select balance, is_active into v_balance, v_is_active
   from public.account_profiles
   where user_id = p_user_id
   for update;
   if not found then
     raise exception 'Account profile not found';
+  end if;
+  if not v_is_active then
+    raise exception 'Account deactivated';
   end if;
   select coalesce(sum(amount), 0) into v_winnings
   from public.transactions
@@ -662,6 +733,7 @@ as $$
 declare
   v_user_id uuid := auth.uid();
   v_wallet_balance numeric(14,2);
+  v_account_active boolean;
   v_stake numeric(14,2);
   v_inserted public.bets;
   v_leg jsonb;
@@ -689,6 +761,16 @@ begin
   if jsonb_array_length(coalesce(p_bet_legs, '[]'::jsonb)) = 0 then
     raise exception 'Bet selections are invalid';
   end if;
+  if exists (
+    select 1
+    from jsonb_array_elements(coalesce(p_bet_legs, '[]'::jsonb)) as leg(value)
+    where (p_category = 'Sportsbook' and value->>'category' is distinct from 'Sportsbook')
+      or (p_category = 'SRL' and coalesce(value->>'category', '') not in ('Sportsbook', 'SRL'))
+      or (p_category = 'Virtuals' and value->>'category' is distinct from 'Virtuals')
+      or (p_category = 'Jackpots' and value->>'category' is distinct from 'Jackpots')
+  ) then
+    raise exception 'Bet category does not match selections';
+  end if;
   if p_category = 'Jackpots' then
     for v_leg in select value from jsonb_array_elements(coalesce(p_bet_legs, '[]'::jsonb))
     loop
@@ -699,13 +781,16 @@ begin
     end loop;
   end if;
 
-  select balance
-  into v_wallet_balance
+  select balance, is_active
+  into v_wallet_balance, v_account_active
   from public.account_profiles
   where user_id = v_user_id
   for update;
   if not found then
     raise exception 'Account profile not found';
+  end if;
+  if not v_account_active then
+    raise exception 'Account deactivated';
   end if;
   if v_wallet_balance < v_stake then
     raise exception 'Insufficient demo balance';
@@ -784,8 +869,8 @@ begin
   if not found then
     raise exception 'Bet not found';
   end if;
-  if v_bet.category = 'Sportsbook' then
-    raise exception 'Sportsbook bets are settled by the server settlement job';
+  if v_bet.category in ('Sportsbook', 'SRL') then
+    raise exception 'Sportsbook and SRL bets are settled by the server settlement job';
   end if;
 
   select balance
@@ -891,16 +976,16 @@ begin
     or btrim(p_result) = ''
     or p_payout_odds is null
     or p_payout_odds <= 0 then
-    raise exception 'Invalid sportsbook settlement';
+    raise exception 'Invalid automated bet settlement';
   end if;
 
   select *
   into v_bet
   from public.bets
-  where id = p_bet_id and category = 'Sportsbook'
+  where id = p_bet_id and category in ('Sportsbook', 'SRL')
   for update;
   if not found then
-    raise exception 'Sportsbook bet not found';
+    raise exception 'Automated bet not found';
   end if;
 
   select balance
@@ -921,8 +1006,9 @@ begin
     end if;
     for v_leg in select value from jsonb_array_elements(v_bet.bet_legs)
     loop
-      if v_leg->>'category' is distinct from 'Sportsbook' then
-        raise exception 'Bet contains a non-sportsbook selection';
+      if (v_bet.category = 'Sportsbook' and v_leg->>'category' is distinct from 'Sportsbook')
+        or (v_bet.category = 'SRL' and coalesce(v_leg->>'category', '') not in ('Sportsbook', 'SRL')) then
+        raise exception 'Bet contains an unsupported selection category';
       end if;
       begin
         v_odds := nullif(v_leg->>'odds', '')::numeric;
@@ -996,6 +1082,9 @@ declare
   v_bet public.bets;
   v_balance numeric(14,2);
   v_transaction public.transactions;
+  v_leg jsonb;
+  v_start_time_text text;
+  v_fixture_start timestamptz;
 begin
   if v_user_id is null then
     raise exception 'Authentication required';
@@ -1015,6 +1104,34 @@ begin
   if v_bet.status <> 'Pending' then
     raise exception 'Only pending bets can be deleted';
   end if;
+
+  if jsonb_typeof(coalesce(v_bet.bet_legs, '[]'::jsonb)) <> 'array' then
+    raise exception 'Unable to verify bet fixtures, so this bet cannot be deleted';
+  end if;
+  for v_leg in
+    select value from jsonb_array_elements(coalesce(v_bet.bet_legs, '[]'::jsonb)) as leg(value)
+  loop
+    if jsonb_typeof(v_leg) <> 'object' then
+      raise exception 'Unable to verify bet fixtures, so this bet cannot be deleted';
+    end if;
+    v_start_time_text := nullif(btrim(v_leg->>'start_time'), '');
+    if v_start_time_text is null then
+      continue;
+    end if;
+    begin
+      if v_start_time_text ~* '(z|[+-][0-9]{2}:?[0-9]{2})$' then
+        v_fixture_start := v_start_time_text::timestamptz;
+      else
+        v_fixture_start := timezone('Africa/Nairobi', v_start_time_text::timestamp);
+      end if;
+    exception
+      when invalid_datetime_format or datetime_field_overflow or invalid_text_representation then
+        raise exception 'Unable to verify a fixture start time, so this bet cannot be deleted';
+    end;
+    if v_fixture_start <= clock_timestamp() then
+      raise exception 'A bet cannot be deleted after any fixture has started';
+    end if;
+  end loop;
 
   select balance
   into v_balance

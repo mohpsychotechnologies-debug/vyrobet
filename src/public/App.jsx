@@ -1,0 +1,2144 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import supabase from '../shared/supabase.js';
+import { getPlayerTransactionHistory } from '../shared/account-transactions.js';
+import { hasStartedBetFixture } from '../shared/bet-deletion.js';
+import {
+  buildVirtualLeagueQueue,
+  createVirtualGoalEvents,
+  getVirtualKickoffCountdown,
+  isVirtualBettingOpen,
+  MIN_UPCOMING_VIRTUAL_FIXTURES,
+  VIRTUAL_MATCH_DURATION_MS,
+  VIRTUAL_PREMATCH_WINDOW_MS,
+  scoreVirtualGoals,
+  virtualFixtureId,
+  virtualFixtureStartTimes,
+} from '../shared/virtual-leagues.js';
+import { getRegistrationBonusEligibility } from './registration-bonus.js';
+
+const RESULTS_URL = 'https://api.pushvault.shop/api/v1/sports/results';
+const PAGE_SIZE = 20;
+const HISTORY_CACHE_TTL = { live: 30000, results: 60000 };
+const historyCache = { live: new Map(), results: new Map() };
+const DEPOSIT_CONFIRMATION_TIMEOUT_MS = 90000;
+const formatCountdown = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const SPORTS_ICONS = {
+  soccer: '⚽', basketball: '◉', tennis: '⌁', 'table-tennis': '◈',
+  'ice-hockey': '⌑', volleyball: '◈', handball: '◉', rugby: '◈',
+  baseball: '⚾', cricket: '◈', 'american-football': '◉', boxing: '◈', futsal: '⚽',
+};
+const POLICIES = {
+  terms: ['Terms & Conditions', 'TERMS & CONDITIONS', [
+    ['Sportsbook betting', 'Sportsbook bets use funds in your available balance. Supported markets are settled when final results are available. Virtual leagues, jackpots, promotions, and casino previews may be simulated or unavailable for real-money play.'],
+    ['Registration bonus', 'New accounts created after this offer launches can receive one KSh 20 bonus after confirming their email by OTP. Bonus funds are separate from cash and may be used in smaller amounts across qualifying sportsbook accumulators until spent. Each bonus-funded bet must be staked entirely from the bonus balance; bonus and cash cannot be combined. Every bet must contain at least five different fixtures, with odds of 2.00 or higher on every selection. Bonus stakes are not returned on wins; winnings equal to profit are credited to the cash balance. A voided bet returns its bonus stake to the bonus balance. Losing stakes are forfeited. Bonus funds cannot be withdrawn or used for SRL, virtual, jackpot, or casino bets.'],
+    ['Account use', 'You must be 18 or older and provide accurate account details. Keep login details secure and contact customer care if you believe your account was accessed without permission.'],
+    ['Responsible play', 'Use the platform responsibly. Set limits, take breaks, and stop if play no longer feels fun.'],
+  ]],
+  privacy: ['Privacy Policy', 'PRIVACY POLICY', [
+    ['Information we use', 'Vyrobet may process account details, authentication records, wallet transactions, and bet history.'],
+    ['How information is used', 'Information operates account features, records activity, provides customer care, protects the platform, and improves reliability.'],
+    ['Storage and providers', 'Account and activity data may be stored through Supabase. Provider feeds receive technical requests needed to display data. Personal information is not sold.'],
+  ]],
+  cookies: ['Cookie Policy', 'COOKIE POLICY', [
+    ['Essential browser storage', 'Essential storage keeps authentication sessions, preferences, and preview activity available between visits.'],
+    ['Managing storage', 'Clear browser storage through browser settings. This may sign you out or reset locally saved preferences.'],
+  ]],
+  responsible: ['Responsible Play', 'RESPONSIBLE PLAY', [
+    ['Keep play fun', 'Set limits, take breaks, and stop if gambling or preview play no longer feels fun. Do not chase losses or use money needed for essentials.'],
+    ['Age and access', 'Vyrobet is intended for adults aged 18 or older. Keep account details secure and do not allow minors to access your account.'],
+    ['Get support', 'If play is causing stress or affecting daily life, pause and seek support from a qualified professional or a local responsible-gambling support service.'],
+  ]],
+  'customer-care': ['Customer Care', 'CUSTOMER CARE', [
+    ['Contact Vyrobet', 'For account, transaction, platform, or policy questions, contact customer care.'],
+    ['When contacting support', 'Include your account email and a short description of the issue. Do not send passwords or sensitive authentication details.'],
+  ]],
+};
+
+const kes = (value) => `KSh ${(Number.isFinite(Number(value)) ? Number(value) : 0).toLocaleString('en-KE', { maximumFractionDigits: 2 })}`;
+const providerDay = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
+const formatRoundTime = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Time unavailable'
+    : new Intl.DateTimeFormat('en-KE', {
+      timeZone: 'Africa/Nairobi', dateStyle: 'medium', timeStyle: 'short',
+    }).format(date);
+};
+const formatVirtualStartTime = (value) => new Intl.DateTimeFormat('en-KE', {
+  timeZone: 'Africa/Nairobi', hour: 'numeric', minute: '2-digit', second: '2-digit',
+}).format(new Date(value));
+const timeLabel = (value) => {
+  const date = String(value || '');
+  const separator = date.indexOf(' ');
+  return separator < 0 ? (date || 'Time TBA') : `${date.slice(0, separator)} · ${date.slice(separator + 1, separator + 6)}`;
+};
+const active = (value) => value === 1 || value === '1' || value === true;
+const matchStatus = (match) => {
+  const description = String(match.status_desc || '');
+  const status = String(match.status || '').trim().toLowerCase();
+  const all = `${status} ${description} ${String(match.status_short || '')}`;
+  if (/\b(?:ft|full\s*time|finished|final|ended)\b/i.test(all)) return 'Finished';
+  if (/not\s*started|scheduled|upcoming/i.test(description)) return 'Upcoming';
+  return status === '1' || /live|in.?play|in progress|started/i.test(description) ? 'Live' : 'Upcoming';
+};
+const finalScore = (match) => {
+  const result = /^(\d+)\s*[:\-]\s*(\d+)$/.exec(String(match.result || '').trim());
+  return result ? [Number(result[1]), Number(result[2])] : null;
+};
+const getProviderResults = (payload) => {
+  if (payload?.success !== true || !Array.isArray(payload.data)) throw new Error('The results provider returned an unexpected response.');
+  const sportIds = { soccer: '1', esoccer: '137', basketball: '2', baseball: '3', 'ice hockey': '4', tennis: '5', handball: '6', boxing: '10', rugby: '12', 'american football': '16', 'table tennis': '20', cricket: '21', volleyball: '23', futsal: '29' };
+  return payload.data.flatMap((sport) => (Array.isArray(sport?.l) ? sport.l : []).flatMap((league) => (Array.isArray(league?.e) ? league.e : []).flatMap((event) => {
+    if (!event || typeof event !== 'object' || !event.i) return [];
+    const period = String(event.resultPeriod || '').trim();
+    const statusLabel = /^(?:nt|ended)$/i.test(period) ? 'FT' : /^ap$/i.test(period) ? 'AP' : '';
+    if (!statusLabel) return [];
+    const fixtureName = String(event.n || 'Fixture');
+    const separator = fixtureName.lastIndexOf(' - ');
+    const sportName = String(sport.n || '');
+    return [{
+      matchId: String(event.i), fixtureName,
+      homeTeam: separator < 0 ? fixtureName : fixtureName.slice(0, separator).trim(),
+      awayTeam: separator < 0 ? '' : fixtureName.slice(separator + 3).trim(),
+      sportId: sportIds[sportName.toLowerCase()] || '', sportName,
+      competitionName: String(league.n || ''), score: String(event.s || ''),
+      startTime: String(event.st || ''), statusLabel,
+    }];
+  })));
+};
+const loadHistoryLive = async (sportId) => {
+  const cached = historyCache.live.get(sportId);
+  if (cached?.expiresAt > Date.now()) return cached.matches;
+  const response = await fetch(`/api/live?sport_id=${encodeURIComponent(sportId)}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  const payload = await response.json();
+  if (!response.ok || payload.status_code !== 200 || !Array.isArray(payload.data?.matches)) throw new Error(payload.error || 'Live fixture response was invalid.');
+  historyCache.live.set(sportId, { matches: payload.data.matches, expiresAt: Date.now() + HISTORY_CACHE_TTL.live });
+  return payload.data.matches;
+};
+const loadHistoryResults = async (date) => {
+  const cached = historyCache.results.get(date);
+  if (cached?.expiresAt > Date.now()) return cached.results;
+  const response = await fetch(`${RESULTS_URL}?date=${encodeURIComponent(date)}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || 'Full-time results are unavailable.');
+  const results = getProviderResults(payload);
+  historyCache.results.set(date, { results, expiresAt: Date.now() + HISTORY_CACHE_TTL.results });
+  return results;
+};
+const normalizePhone = (value) => {
+  const phone = String(value || '').trim().replace(/[\s()-]/g, '');
+  if (/^0[17]\d{8}$/.test(phone)) return `+254${phone.slice(1)}`;
+  if (/^254[17]\d{8}$/.test(phone)) return `+${phone}`;
+  if (/^\+254[17]\d{8}$/.test(phone)) return phone;
+  return '';
+};
+const formatStartTime = (value) => timeLabel(value);
+const isCashBetCategory = (category) => category === 'Sportsbook' || category === 'SRL';
+const getStoredVirtualFixtures = (category) => {
+  try {
+    const fixtures = JSON.parse(sessionStorage.getItem(`vyrobet-virtual-fixtures:${category}`) || '[]');
+    return Array.isArray(fixtures) ? fixtures : [];
+  } catch (error) {
+    console.warn(`Unable to read cached ${category} virtual fixtures:`, error);
+    return [];
+  }
+};
+const getStoredVirtualSessions = () => {
+  const sessions = new Map();
+  try {
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const storageKey = sessionStorage.key(index);
+      if (!storageKey?.startsWith('vyrobet-virtual:')) continue;
+      try {
+        const session = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+        if (session?.key && Number.isFinite(session.startedAt) && Number.isFinite(session.duration)) {
+          sessions.set(String(session.key), session);
+        }
+      } catch {
+        continue;
+      }
+    }
+  } catch {
+    return [];
+  }
+  return [...sessions.values()];
+};
+
+function Dialog({ open, onClose, className, children, labelledBy }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+  return <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>{children}</dialog>;
+}
+
+function MarketOdds({ match, category, onPick, picks, virtualKey = '', virtual = false, bettingOpen = false }) {
+  const markets = (Array.isArray(match.markets) ? match.markets : []).map((market) => ({
+    market,
+    outcomes: (Array.isArray(market.outcomes) ? market.outcomes : []).filter((outcome) => active(outcome.active) && Number.isFinite(Number(outcome.odd_value)) && Number(outcome.odd_value) > 0),
+  })).filter((item) => item.outcomes.length && (item.market.status === undefined || active(item.market.status)));
+  if ((virtual && !bettingOpen) || (!virtual && matchStatus(match) === 'Finished')) return <div className="market-list"><span className="odds-unavailable">Market closed</span></div>;
+  if (!markets.length) return <div className="market-list"><span className="odds-unavailable">Odds unavailable</span></div>;
+  const primary = Math.max(0, markets.findIndex(({ market }) => /1\s*x\s*2|match\s*odds/i.test(String(market.odd_type || ''))));
+  const renderGroup = ({ market, outcomes }) => {
+    const marketName = String(market.odd_type || 'Match odds');
+    const marketId = `${String(market.sub_type_id || marketName)}:${String(market.specifiers || '')}:${marketName}`;
+    return <section className="market-group" key={marketId}>
+      <h3 className="odds-label">{market.specifiers ? `${marketName} · ${String(market.specifiers).replace(/=/g, ' ')}` : marketName}</h3>
+      <div className={`odds${/1\s*x\s*2|match\s*odds/i.test(marketName) && outcomes.length === 3 ? ' odds--three-way' : ''}`} aria-label={`Available ${marketName} odds`}>
+        {outcomes.map((outcome) => {
+          const key = String(outcome.outcome_key || outcome.outcome_name || '');
+          const id = String(outcome.outcome_id || key);
+          const odds = Number(outcome.odd_value);
+          const selected = picks.some((pick) => pick.matchId === String(match.parent_match_id || match.game_id || '') && pick.marketId === marketId && pick.outcomeId === id);
+          return <button key={id} type="button" className={`odd-button${selected ? ' is-selected' : ''}`} aria-pressed={selected} aria-label={`${marketName}: ${outcome.outcome_name || key}, odds ${odds.toFixed(2)}`} onClick={() => onPick({
+            matchId: String(match.parent_match_id || match.game_id || ''),
+            marketId, outcomeId: id,
+            match: `${match.home_team || 'Home team'} vs ${match.away_team || 'Away team'}`,
+            homeTeam: String(match.home_team || ''), awayTeam: String(match.away_team || ''),
+            sportId: String(match.sport_id || ''), sportName: String(match.sport_name || ''),
+            competitionId: String(match.competition_id || ''), competitionName: String(match.competition_name || ''),
+            startTime: String(match.start_time || ''), marketName, marketSpecifiers: String(market.specifiers || ''),
+            pick: String(outcome.outcome_name || key), odds, category, virtualKey,
+            prediction: virtualKey ? key : '', outcomeKey: key,
+          })}>
+            <span>{key}</span><strong>{odds.toFixed(2)}</strong>
+          </button>;
+        })}
+      </div>
+    </section>;
+  };
+  const extras = markets.filter((_, index) => index !== primary);
+  return <div className="market-list">{renderGroup(markets[primary])}{extras.length > 0 && <details className="more-markets"><summary className="more-markets__summary">Other markets ({extras.length})</summary><div className="more-markets__list">{extras.map(renderGroup)}</div></details>}</div>;
+}
+
+function EventCard({ match, index, sport, picks, onPick, virtual = false, virtualKey = '', virtualState = null, category }) {
+  const matchId = String(match.parent_match_id || match.game_id || `match-${index}`);
+  const isAll = sport.id === 'all';
+  const sportName = isAll ? String(match.sport_name || 'Sport') : sport.name;
+  const home = String(match.home_team || 'Home team');
+  const away = String(match.away_team || 'Away team');
+  const status = virtualState?.status || matchStatus(match);
+  const score = finalScore(match);
+  const virtualOutcome = virtualState?.outcome;
+  const cardCategory = category || (isAll && /srl/i.test(String(match.competition_name || '')) ? 'SRL' : 'Sportsbook');
+  const marketMatch = { ...match, sport_id: match.sport_id || sport.id, sport_name: sportName, parent_match_id: matchId };
+  return <article className={`event-card${virtual ? ' virtual-match' : ''}`} data-match-id={matchId} data-status={status} data-sport-name={sportName} data-sport-id={isAll ? String(match.sport_id || '') : sport.id} data-competition-id={String(match.competition_id || '')} data-category={cardCategory}>
+    <div className="event-meta">
+      {isAll && <><span className="event-sport-label">{sportName}</span>{match.competition_name && <span className="event-meta__muted">{match.competition_name}</span>}</>}
+      {virtualState ? virtualState.status === 'Upcoming'
+        ? <><span className="event-time">Kickoff · {formatVirtualStartTime(virtualState.startedAt)}</span><span className="event-meta__muted">Starts in {Math.ceil(virtualState.remaining / 1000)}s</span></>
+        : <><span className="live-label">{virtualState.status === 'Live' ? virtualState.phase.toUpperCase() : `FULL TIME · ${virtualOutcome}`}</span><span className="event-time">{virtualState.status === 'Live' ? `${virtualState.phase} · ${Math.ceil(virtualState.remaining / 1000)}s` : `Full time · ${virtualOutcome}`}</span></>
+        : status === 'Finished' ? <><span className="live-result__status">FT</span><span className="event-meta__muted">{match.status_desc || 'Full time'}</span></>
+          : status === 'Live' ? <><span className="live-label"><span className="live-dot" /> LIVE</span><span className="event-meta__muted">{[match.status_desc, /^\d+(?:\+\d+)?$/.test(String(match.periodic_time || '')) ? `${match.periodic_time}'` : ''].filter(Boolean).join(' · ') || 'In play'}</span></>
+            : <><span className="event-time">{formatStartTime(match.start_time)}</span>{match.status_desc && <span className="event-meta__muted">{match.status_desc}</span>}</>}
+    </div>
+    <div className="match">
+      <div className="teams"><div className="team"><span className="team-badge team-badge--red">{[...home][0]?.toUpperCase()}</span>{home}</div><div className="team"><span className="team-badge team-badge--blue">{[...away][0]?.toUpperCase()}</span>{away}</div></div>
+      <div className={`score${status === 'Upcoming' ? ' score--upcoming' : ''}`}>{virtualState ? `${virtualState.homeScore} : ${virtualState.awayScore}` : status === 'Live' && /^\d+:\d+$/.test(String(match.result || '')) ? String(match.result).replace(':', ' : ') : status === 'Finished' && score ? `${score[0]} : ${score[1]}` : status === 'Live' ? 'LIVE' : 'VS'}</div>
+    </div>
+    {virtualState?.goal && <div className="virtual-goal-alert" role="status"><strong>GOAL!</strong><span>{virtualState.goal.team}</span></div>}
+    <MarketOdds match={marketMatch} category={cardCategory} picks={picks} onPick={onPick} virtualKey={virtualKey} virtual={virtual} bettingOpen={virtualState?.status === 'Upcoming'} />
+  </article>;
+}
+
+function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance, bonusBalance = 0, useRegistrationBonus = false, setUseRegistrationBonus, busy, onOpen, className = '', bettingOpen = true }) {
+  const odds = picks.reduce((product, pick) => product * Number(pick.odds || 1), 1);
+  const returnValue = Number(stake) > 0 && Number.isFinite(odds)
+    ? kes(Number(stake) * (useRegistrationBonus ? Math.max(0, odds - 1) : odds))
+    : kes(0);
+  const isBook = picks.length && picks.every((pick) => isCashBetCategory(pick.category));
+  const isPreview = picks.length && picks.every((pick) => pick.category === 'Virtuals');
+  const bonusQualification = getRegistrationBonusEligibility(picks);
+  const bonusStakeValid = Number(stake) > 0 && Number(stake) <= bonusBalance;
+  return <aside className={`bet-slip ${className}`}>
+    <div className="bet-slip__heading"><h2>Bet slip</h2><span className="bet-count">{picks.length}</span><button className="slip-clear bet-slip__clear" type="button" onClick={clear} disabled={!picks.length}>Clear</button></div>
+    {!picks.length ? <div className="empty-slip"><div className="empty-slip__icon">＋</div><strong>Your slip is empty</strong><p>Choose an outcome to add a selection.</p></div> : <div className="slip-content">
+      <div className="slip-picks">{picks.map((pick) => <div className="slip-pick" key={pick.matchId}><div className="slip-pick__details"><span className="slip-pick__event">{pick.match}</span><span className="slip-pick__market">{pick.marketName}</span><strong>{pick.pick}</strong></div><span className="slip-pick__odds">{Number(pick.odds).toFixed(2)}</span><button className="remove-pick" type="button" aria-label={`Remove ${pick.pick} from bet slip`} onClick={() => removePick(pick.matchId)}>×</button></div>)}</div>
+      <label className="stake-label" htmlFor="stake">Stake</label><div className="stake-input"><span>KSh</span><input id="stake" type="number" min="1" step="1" max={useRegistrationBonus ? bonusBalance : balance} value={stake} onChange={(event) => setStake(event.target.value)} inputMode="decimal" /></div>
+      {bonusBalance > 0 && isBook && <div className="bonus-bet-option">
+        <label><input type="checkbox" checked={useRegistrationBonus} disabled={!bonusQualification.eligible && !useRegistrationBonus} onChange={(event) => setUseRegistrationBonus(event.target.checked)} /><span><strong>Use registration bonus</strong><small>{kes(bonusBalance)} available</small></span></label>
+        <p>{bonusQualification.eligible ? 'Qualifies: 5+ different sportsbook fixtures, each at odds of 2.00 or higher.' : bonusQualification.reason}</p>
+        {useRegistrationBonus && !bonusQualification.eligible && <p className="bonus-bet-option__warning" role="status">{bonusQualification.reason}</p>}
+        {useRegistrationBonus && !bonusStakeValid && <p className="bonus-bet-option__warning" role="status">Enter a stake no greater than your bonus balance.</p>}
+      </div>}
+      <div className="return-row"><span>Combined odds</span><strong>{Number.isFinite(odds) ? odds.toFixed(2) : 'Unavailable'}</strong></div><div className="return-row"><span>{useRegistrationBonus ? 'Potential winnings' : 'Potential return'} <small>(estimated)</small></span><strong>{returnValue}</strong></div>
+      <button className="button button--primary place-button" type="button" onClick={placeBet} disabled={busy || !bettingOpen || (!isBook && !isPreview) || (useRegistrationBonus && (!bonusQualification.eligible || !bonusStakeValid))}>{busy ? 'Processing…' : isBook ? 'Place bet' : isPreview ? 'Place preview bet' : 'Separate bet types'}</button>
+    </div>}
+    <p className="slip-note">{!picks.length ? 'Choose selections to start a bet slip.' : !bettingOpen ? 'Betting has closed for a match that has started. Remove that selection to continue.' : useRegistrationBonus ? 'Bonus balance must cover the full stake and cannot be combined with cash. Winning bets pay profit only to your cash balance; voids return the stake to your bonus balance.' : isBook ? 'Stake is deducted from your account balance. Supported sportsbook and SRL markets settle automatically when final results are available.' : isPreview ? 'Preview accumulator. One pick per fixture; another outcome on the same fixture replaces it.' : 'Place sportsbook/SRL bets separately from virtual previews.'}</p>
+    {onOpen && <button className="button button--outline" type="button" onClick={onOpen}>Open full bet slip</button>}
+  </aside>;
+}
+
+function Pagination({ page, count, onChange, label = 'Pages' }) {
+  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  if (pages <= 1) return null;
+  return <nav className="player-pagination" aria-label={label}><button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)}>Previous</button><span aria-live="polite">Page {page} of {pages}</span><button type="button" disabled={page >= pages} onClick={() => onChange(page + 1)}>Next</button></nav>;
+}
+
+function App() {
+  const [page, setPage] = useState('sports');
+  const [navOpen, setNavOpen] = useState(false);
+  const [mobileSidebar, setMobileSidebar] = useState(false);
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef();
+  const notify = useCallback((message) => {
+    setToast(message);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(''), 2600);
+  }, []);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
+  const [authModal, setAuthModal] = useState('');
+  const [policyModal, setPolicyModal] = useState('');
+  const [walletModal, setWalletModal] = useState('');
+  const [slipModal, setSlipModal] = useState(false);
+  const [resultsModal, setResultsModal] = useState(false);
+  const [jackpotBetsModal, setJackpotBetsModal] = useState(false);
+  const [virtualBetsModal, setVirtualBetsModal] = useState(false);
+  const [accountTab, setAccountTab] = useState('overview');
+
+  const [catalog, setCatalog] = useState([]);
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [catalogReload, setCatalogReload] = useState(0);
+  const [catalogError, setCatalogError] = useState('');
+  const [sportId, setSportId] = useState('soccer');
+  const [selectedStatus, setSelectedStatus] = useState('All');
+  const [day, setDay] = useState('');
+  const [competitionId, setCompetitionId] = useState('all');
+  const [matches, setMatches] = useState([]);
+  const [feedStatus, setFeedStatus] = useState('Loading available sports and leagues…');
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [liveCount, setLiveCount] = useState('—');
+  const [fixtureLimit, setFixtureLimit] = useState(PAGE_SIZE);
+  const [liveResults, setLiveResults] = useState([]);
+  const [resultDate, setResultDate] = useState(providerDay());
+  const [resultStatus, setResultStatus] = useState('Choose a date and load provider-confirmed full-time results.');
+  const [resultLoading, setResultLoading] = useState(false);
+
+  const [picks, setPicks] = useState([]);
+  const [stake, setStake] = useState('10');
+  const [betBusy, setBetBusy] = useState(false);
+  const [useRegistrationBonus, setUseRegistrationBonus] = useState(false);
+  const [account, setAccount] = useState({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '' });
+  const [depositClaims, setDepositClaims] = useState([]);
+  const [accountLoading, setAccountLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [confirmationStatus, setConfirmationStatus] = useState('');
+  const [pendingRegistration, setPendingRegistration] = useState(null);
+  const [casinoGames, setCasinoGames] = useState([]);
+  const [casinoStatus, setCasinoStatus] = useState('Open the casino page to load active casino games.');
+  const [casinoApiStatus, setCasinoApiStatus] = useState('Catalogue not loaded');
+  const [casinoCategory, setCasinoCategory] = useState('all');
+  const [casinoLoading, setCasinoLoading] = useState(false);
+  const [casinoLoaded, setCasinoLoaded] = useState(false);
+  const [casinoError, setCasinoError] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [installStatus, setInstallStatus] = useState('Use your browser’s install option to add Vyrobet to your home screen.');
+
+  const [leagueCategory, setLeagueCategory] = useState('srl');
+  const [virtualCycle, setVirtualCycle] = useState(0);
+  const [leagueLabel, setLeagueLabel] = useState('SRL Games');
+  const [leagueMatches, setLeagueMatches] = useState([]);
+  const [leagueResults, setLeagueResults] = useState([]);
+  const [leagueResultsStatus, setLeagueResultsStatus] = useState('');
+  const [leagueResultsLoading, setLeagueResultsLoading] = useState(false);
+  const [leagueStatus, setLeagueStatus] = useState('Loading SRL fixtures…');
+  const [leagueFeedLabel, setLeagueFeedLabel] = useState('Odibets SRL feed');
+  const [adminState, setAdminState] = useState({});
+  const [adminLeagueGames, setAdminLeagueGames] = useState({});
+  const [virtualSessions, setVirtualSessions] = useState({});
+  const virtualRotationTimer = useRef(null);
+  const leagueLoadSequence = useRef(0);
+  const [jackpotType, setJackpotType] = useState('weekly');
+  const [jackpotPredictions, setJackpotPredictions] = useState({ daily: {}, weekly: {} });
+  const [jackpotBusy, setJackpotBusy] = useState('');
+  const [jackpotBetFilter, setJackpotBetFilter] = useState('All');
+  const [jackpotMyBetsPage, setJackpotMyBetsPage] = useState(1);
+  const [virtualBetFilter, setVirtualBetFilter] = useState('All');
+  const [virtualBetsPage, setVirtualBetsPage] = useState(1);
+  const [accountPage, setAccountPage] = useState(1);
+  const [transactionPage, setTransactionPage] = useState(1);
+  const [betFilter, setBetFilter] = useState('All');
+  const [expandedBetIds, setExpandedBetIds] = useState([]);
+  const [withdrawAvailability, setWithdrawAvailability] = useState({ available: 0, dailyRemaining: 50000 });
+  const [walletStatus, setWalletStatus] = useState({ Deposit: '', Withdrawal: '' });
+  const [depositCountdown, setDepositCountdown] = useState(null);
+  const [transactionBusy, setTransactionBusy] = useState(false);
+  const [depositClaimBusy, setDepositClaimBusy] = useState(false);
+  const [depositClaimStatus, setDepositClaimStatus] = useState('');
+  const [depositTransactionId, setDepositTransactionId] = useState('');
+  const [sportsBookResults, setSportsBookResults] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('vyrobet-sportsbook-results') || '[]'); } catch { return []; }
+  });
+  const [liveResultPage, setLiveResultPage] = useState(1);
+  const [mobileMenuPage, setMobileMenuPage] = useState('sports');
+  const [appInstallDisabled, setAppInstallDisabled] = useState(false);
+  const accountRef = useRef(account);
+  const settlingVirtualBetIds = useRef(new Set());
+  accountRef.current = account;
+
+  const currentSport = catalog.find((item) => String(item.id) === String(sportId));
+  const shouldShowSlip = page === 'sports' || page === 'live' || page === 'vyro-league';
+  const balance = Number(account.balance || 0);
+  const bonusBalance = Number(account.bonusBalance || 0);
+  const unresolvedDepositRequests = account.transactions.filter((item) => (
+    item.type === 'Deposit' && ['Pending', 'Failed'].includes(item.status)
+  ));
+  const selectedDepositRequest = unresolvedDepositRequests.find((item) => String(item.id) === depositTransactionId);
+
+  const loadAccount = useCallback(async (user) => {
+    if (!user || !supabase) {
+      setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '' });
+      setDepositClaims([]);
+      setDepositTransactionId('');
+      setJackpotPredictions({ daily: {}, weekly: {} });
+      return;
+    }
+    setAccountLoading(true);
+    try {
+      const [profile, txs, bets, predictions, claims] = await Promise.all([
+        supabase.from('account_profiles').select('*').eq('user_id', user.id).maybeSingle(),
+        supabase.from('transactions').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
+        supabase.from('bets').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
+        supabase.from('jackpot_predictions').select('*').eq('user_id', user.id),
+        supabase.from('deposit_reconciliation_claims').select('id,transaction_id,receipt_code,amount,verified_amount,status,admin_note,created_at').eq('user_id', user.id).order('created_at', { ascending: false }),
+      ]);
+      const error = profile.error || txs.error || bets.error || predictions.error || claims.error;
+      if (error) throw error;
+      if (profile.data?.is_active === false) {
+        setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '' });
+        setDepositClaims([]);
+        setJackpotPredictions({ daily: {}, weekly: {} });
+        const { error: signOutError } = await supabase.auth.signOut();
+        if (signOutError) throw signOutError;
+        notify('This account has been deactivated. Contact customer care for help.');
+        return;
+      }
+      const predictionMap = { daily: {}, weekly: {} };
+      (predictions.data || []).forEach((item) => {
+        if (predictionMap[item.jackpot_type]) predictionMap[item.jackpot_type][item.game_index] = item.outcome;
+      });
+      setJackpotPredictions(predictionMap);
+      setDepositClaims(claims.data || []);
+      setAccount({
+        signedIn: true, userId: user.id,
+        email: profile.data?.email || user.email || '',
+        name: profile.data?.full_name || user.user_metadata?.full_name || '',
+        phone: profile.data?.phone || '', balance: Number(profile.data?.balance) || 0,
+        bonusBalance: Number(profile.data?.bonus_balance) || 0,
+        transactions: (txs.data || []).map((item) => ({
+          id: item.id, createdAt: item.created_at, date: new Date(item.created_at).toLocaleDateString(),
+          type: item.type, method: item.method, phoneNumber: item.phone_number || '',
+          amount: Number(item.amount), status: item.status, externalReceipt: item.external_receipt || '',
+        })),
+        bets: (bets.data || []).map((item) => ({
+          id: item.id, date: new Date(item.created_at).toLocaleDateString(), market: item.market,
+          selection: item.selection, category: item.category || 'Sportsbook',
+          virtual_match_keys: Array.isArray(item.virtual_match_keys) ? item.virtual_match_keys : [],
+          predictions: Array.isArray(item.predictions) ? item.predictions : [],
+          bet_legs: Array.isArray(item.bet_legs) ? item.bet_legs : [],
+          bonus_stake: Number(item.bonus_stake) || 0,
+          result: item.result || '', settled_at: item.settled_at || '',
+          stake: Number(item.stake), status: item.status,
+        })),
+      });
+    } catch (error) {
+      console.error('Unable to load Supabase account:', error);
+      notify(error.message || 'Unable to load account details.');
+    } finally { setAccountLoading(false); }
+  }, [supabase, notify]);
+
+  const loadAdminState = useCallback(async () => {
+    if (!supabase) return;
+    const [settings, games] = await Promise.all([
+      supabase.from('admin_settings').select('*').in('key', ['jackpots', 'vyro_league']),
+      supabase.from('vyro_league_games').select('*').order('position'),
+    ]);
+    if (settings.error || games.error) throw (settings.error || games.error);
+    const rows = settings.data || [];
+    const jackpotConfig = rows.find((item) => item.key === 'jackpots')?.value || {};
+    const leagueConfig = rows.find((item) => item.key === 'vyro_league')?.value || {};
+    setAdminState({ daily: jackpotConfig.daily || {}, weekly: jackpotConfig.weekly || {}, vyroLeague: leagueConfig });
+    const byLeague = {};
+    (games.data || []).forEach((row) => {
+      (byLeague[row.league_key] ||= []).push({
+        fixture: row.fixture_data,
+        teams: `${row.fixture_data?.home_team || 'Home team'} vs ${row.fixture_data?.away_team || 'Away team'}`,
+        time: String(row.fixture_data?.start_time || '').replace(' ', 'T').slice(0, 16),
+      });
+    });
+    setAdminLeagueGames(byLeague);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let alive = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) throw error;
+      if (alive) return loadAccount(data.session?.user);
+      return undefined;
+    }).then(() => loadAdminState()).catch((error) => { console.error(error); notify(error.message || 'Unable to load account.'); });
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      loadAccount(session?.user).catch((error) => notify(error.message || 'Unable to refresh account.'));
+    });
+    return () => { alive = false; subscription.subscription.unsubscribe(); };
+  }, [supabase, loadAccount, loadAdminState, notify]);
+
+  useEffect(() => {
+    let alive = true;
+    const controller = new AbortController();
+    setCatalogReady(false);
+    const url = day ? `/api/catalog?day=${encodeURIComponent(day)}` : '/api/catalog';
+    fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'The sports catalog request failed.');
+        if (!Array.isArray(payload.sports) || !/^\d{4}-\d{2}-\d{2}$/.test(payload.day || '')) throw new Error('The sports API returned an unexpected catalog.');
+        return payload;
+      }).then((payload) => {
+        if (!alive) return;
+        const sports = payload.sports;
+        setCatalog(sports);
+        const initial = sports.find((sport) => sport.id === 'soccer') || sports[0];
+        setSportId(selectedStatus === 'Live' ? '' : (initial?.id || ''));
+        setCompetitionId('all');
+        setCatalogError('');
+        const total = sports.reduce((n, sport) => n + (sport.competitions || []).length, 0);
+        setFeedStatus(total
+          ? day ? `Loaded ${sports.length} sports and ${total} leagues for ${day}. Choose All sports or a sport to load fixtures.` : `Loaded ${sports.length} sports and ${total} leagues across ${payload.fixture_days?.length || 1} upcoming dates. Choose All sports or a sport to load fixtures.`
+          : 'No sports or leagues have fixtures available on the selected dates.');
+        setCatalogReady(true);
+      }).catch((error) => {
+        if (!alive || error.name === 'AbortError') return;
+        console.error('Unable to load sports catalog:', error);
+        setCatalogError(error.message);
+        const fallback = catalog.length ? catalog : [{ id: 'soccer', name: 'Soccer', competitions: [], fixtureDays: [] }];
+        setCatalog(fallback);
+        setSportId(selectedStatus === 'Live' ? '' : 'soccer');
+        setFeedStatus(window.location.protocol === 'file:' ? 'Start the local server with npm start, then open http://localhost:3000 to load sports.' : 'Could not load the sports catalog. Check the server connection and try again.');
+        setCatalogReady(true);
+      });
+    return () => { alive = false; controller.abort(); };
+  // Re-fetch catalog only when the requested day changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day, catalogReload]);
+
+  useEffect(() => {
+    if (!catalogReady) return undefined;
+    let alive = true;
+    const controller = new AbortController();
+    const sport = catalog.find((item) => String(item.id) === String(sportId));
+    const allSports = !sportId;
+    const route = selectedStatus === 'Live' ? '/api/live' : allSports ? '/api/events/all' : '/api/events';
+    const params = new URLSearchParams();
+    if (!allSports && sportId) params.set('sport_id', sportId);
+    if (day && selectedStatus !== 'Live') params.set('day', day);
+    const query = params.toString();
+    setEventsLoading(true);
+    setMatches([]);
+    setCompetitionId('all');
+    setFixtureLimit(PAGE_SIZE);
+    setFeedStatus(selectedStatus === 'Live' ? `Loading live ${sport?.name || 'sports'} fixtures…` : allSports
+      ? day ? `Loading all sports fixtures for ${day}…` : 'Loading all available upcoming fixtures across sports…'
+      : day ? `Loading all ${sport?.name || 'sports'} fixtures for ${day}…` : `Loading all available upcoming ${sport?.name || 'sports'} fixtures…`);
+    fetch(`${route}${query ? `?${query}` : ''}`, { headers: { Accept: 'application/json' }, signal: controller.signal })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'The sports data request failed.');
+        if (payload.status_code !== 200 || !Array.isArray(payload.data?.matches)) throw new Error('The sports API returned an unexpected response.');
+        return payload;
+      }).then((payload) => {
+        if (!alive) return;
+        const data = payload.data;
+        setMatches(data.matches);
+        const failures = Array.isArray(data.failures) ? data.failures : [];
+        const name = sport?.name || 'All sports';
+        if (selectedStatus === 'Live') setFeedStatus(`Showing ${data.matches.length} live fixtures. Updates every 30 seconds.${failures.length ? ` ${failures.length} feeds could not be loaded.` : ''}`);
+        else setFeedStatus(data.matches.length ? `Loaded ${data.matches.length} fixtures from ${Number(data.competition_count) || 0} leagues${day ? ` on ${day}` : ` across ${Number(data.fixture_day_count) || 1} upcoming dates`}.${failures.length ? ` ${failures.length} feeds could not be loaded.` : ''}` : `No fixtures are available for ${name}${day ? ` on ${day}` : ''}.`);
+        if (selectedStatus === 'Live' && allSports) setLiveCount(String(data.matches.length));
+        const done = data.matches.filter((match) => matchStatus(match) === 'Finished');
+        if (done.length) saveFinalResults(done);
+      }).catch((error) => {
+        if (!alive || error.name === 'AbortError') return;
+        console.error('Unable to load sportsbook events:', error);
+        setFeedStatus(`Could not load ${sport?.name || 'sports'} fixtures. Check the server connection, then tap Reload to retry.`);
+      }).finally(() => { if (alive) setEventsLoading(false); });
+    return () => { alive = false; controller.abort(); };
+  }, [catalogReady, catalog, sportId, selectedStatus, day]);
+
+  useEffect(() => {
+    if (!catalogReady) return undefined;
+    const refresh = async () => {
+      if (selectedStatus !== 'Live' || document.visibilityState !== 'visible') return;
+      try {
+        const query = sportId ? `?sport_id=${encodeURIComponent(sportId)}` : '';
+        const response = await fetch(`/api/live${query}`, { headers: { Accept: 'application/json' } });
+        const payload = await response.json();
+        if (!response.ok || payload.status_code !== 200 || !Array.isArray(payload.data?.matches)) throw new Error(payload.error || 'Live feed unavailable.');
+        setMatches(payload.data.matches);
+        if (!sportId) setLiveCount(String(payload.data.matches.length));
+      } catch (error) { console.error('Unable to refresh live fixtures:', error); }
+    };
+    const interval = window.setInterval(refresh, 30000);
+    return () => window.clearInterval(interval);
+  }, [catalogReady, selectedStatus, sportId]);
+
+  useEffect(() => {
+    const refreshCount = async () => {
+      try {
+        const response = await fetch('/api/live', { headers: { Accept: 'application/json' } });
+        const payload = await response.json();
+        if (response.ok && payload.status_code === 200 && Array.isArray(payload.data?.matches)) setLiveCount(String(payload.data.matches.length));
+      } catch { /* The live count is optional while the feed is unavailable. */ }
+    };
+    refreshCount();
+    const interval = window.setInterval(refreshCount, 60000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const saveFinalResults = useCallback((finished, sport = { id: 'all', name: 'All sports' }) => {
+    const results = finished.flatMap((match) => {
+      const score = finalScore(match);
+      const matchId = String(match.parent_match_id || match.game_id || '');
+      if (!score || !matchId) return [];
+      return [{
+        matchId, sportId: String(match.sport_id || (sport.id === 'all' ? '' : sport.id)),
+        sportName: String(match.sport_name || sport.name || ''), competitionId: String(match.competition_id || ''),
+        competitionName: String(match.competition_name || ''), homeTeam: String(match.home_team || 'Home team'),
+        awayTeam: String(match.away_team || 'Away team'), homeScore: score[0], awayScore: score[1],
+        score: `${score[0]}:${score[1]}`, startTime: String(match.start_time || ''), confirmedAt: new Date().toISOString(),
+      }];
+    });
+    if (!results.length) return;
+    const map = new Map(sportsBookResults.map((item) => [`${item.sportId}:${item.matchId}`, item]));
+    results.forEach((result) => map.set(`${result.sportId}:${result.matchId}`, result));
+    const next = [...map.values()].sort((a, b) => String(b.confirmedAt).localeCompare(String(a.confirmedAt))).slice(0, 1000);
+    setSportsBookResults(next);
+    try { localStorage.setItem('vyrobet-sportsbook-results', JSON.stringify(next)); } catch (error) { console.error(error); }
+    const completed = new Set(results.map((item) => item.matchId));
+    setPicks((previous) => previous.filter((pick) => !completed.has(String(pick.matchId))));
+  }, [sportsBookResults]);
+
+  const loadResults = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(resultDate)) { setResultStatus('Choose a valid date to load full-time results.'); return; }
+    setResultLoading(true);
+    setResultStatus(`Loading provider results for ${resultDate}…`);
+    try {
+      const response = await fetch(`${RESULTS_URL}?date=${encodeURIComponent(resultDate)}`, { headers: { Accept: 'application/json' } });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || `The results request failed (HTTP ${response.status}).`);
+      const results = getProviderResults(payload).sort((a, b) => String(b.startTime).localeCompare(String(a.startTime)));
+      const fullTime = results.filter((item) => item.statusLabel === 'FT').map((item) => ({
+        parent_match_id: item.matchId, sport_id: item.sportId, sport_name: item.sportName,
+        competition_name: item.competitionName, home_team: item.homeTeam, away_team: item.awayTeam,
+        start_time: item.startTime, status_desc: 'Finished', result: item.score,
+      }));
+      if (fullTime.length) saveFinalResults(fullTime);
+      setLiveResults(results);
+      const ap = results.length - fullTime.length;
+      setResultStatus(`Loaded ${fullTime.length} full-time results${ap ? ` and ${ap} after-penalty results` : ''} for ${resultDate}. Full-time scores are cached in this browser; after-penalty scores are display-only.`);
+    } catch (error) {
+      setLiveResults([]);
+      setResultStatus(`Could not load full-time results for ${resultDate}. ${error.message || 'Check your connection and try again.'}`);
+    } finally { setResultLoading(false); }
+  };
+
+  const openPage = (next) => {
+    if (next === 'account' && !account.signedIn) { setAuthModal('signin'); return; }
+    setPage(next);
+    setNavOpen(false);
+    setMobileSidebar(false);
+    setMobileMenuPage(next);
+    if (next === 'sports') { setSelectedStatus('All'); setSportId('soccer'); }
+    if (next === 'live') { setSelectedStatus('Live'); setSportId(''); }
+    if (next === 'vyro-league') loadLeague(leagueCategory);
+    if (next === 'casino') loadCasino();
+    if (next === 'jackpots') loadAdminState().catch((error) => notify(error.message || 'Unable to load jackpot details.'));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const chooseSport = (id) => {
+    setSportId(String(id || ''));
+    setCompetitionId('all');
+    setFixtureLimit(PAGE_SIZE);
+    setMobileSidebar(false);
+  };
+  const chooseStatus = (status) => {
+    setSelectedStatus(status);
+    if (status === 'Live') setSportId('');
+    setFixtureLimit(PAGE_SIZE);
+  };
+  const choosePick = (pick) => {
+    const remaining = picks.filter((item) => item.matchId !== pick.matchId);
+    if (remaining.some((item) => (item.category === 'Virtuals') !== (pick.category === 'Virtuals'))) {
+      notify('Place sportsbook/SRL bets separately from virtual previews.');
+      return;
+    }
+    setPicks((previous) => {
+      const index = previous.findIndex((item) => item.matchId === pick.matchId);
+      if (index < 0) return [...previous, pick];
+      if (previous[index].marketId === pick.marketId && previous[index].outcomeId === pick.outcomeId) return previous.filter((_, i) => i !== index);
+      return previous.map((item, i) => i === index ? pick : item);
+    });
+  };
+  const removePick = (id) => setPicks((previous) => previous.filter((pick) => pick.matchId !== id));
+  const clearPicks = () => {
+    setPicks([]);
+    setUseRegistrationBonus(false);
+  };
+
+  const placeBet = async () => {
+    if (betBusy) return;
+    const cashBet = picks.length > 0 && picks.every((pick) => isCashBetCategory(pick.category));
+    const previewBet = picks.length > 0 && picks.every((pick) => pick.category === 'Virtuals');
+    const bonusQualification = getRegistrationBonusEligibility(picks);
+    if (!cashBet && !previewBet) { notify('Place sportsbook/SRL bets separately from virtual previews.'); return; }
+    if (useRegistrationBonus && !bonusQualification.eligible) { notify(bonusQualification.reason); return; }
+    if (!account.signedIn || !account.userId) { setAuthModal('signin'); notify(cashBet ? 'Sign in to place a bet.' : 'Sign in to place a preview bet.'); return; }
+    if (previewBet && picks.some((pick) => {
+      const session = virtualSessions[pick.virtualKey];
+      return !session || !isVirtualBettingOpen(session.startedAt, Date.now());
+    })) {
+      notify('Betting closes when the Vyro League matches start. Remove any selection that has already kicked off.');
+      return;
+    }
+    const stakeAmount = Number(stake);
+    if (!Number.isFinite(stakeAmount) || stakeAmount <= 0) { notify('Enter a valid stake.'); return; }
+    if (!picks.length) { notify('Choose at least one outcome first.'); return; }
+    if (useRegistrationBonus) {
+      if (stakeAmount > bonusBalance) { notify('Your bonus balance is not enough for this stake.'); return; }
+    } else if (stakeAmount > balance) { notify('Insufficient balance for this bet.'); return; }
+    if (!supabase) { notify('Supabase is unavailable. Check the project configuration.'); return; }
+    setBetBusy(true);
+    try {
+      const category = previewBet ? 'Virtuals' : picks.some((item) => item.category === 'SRL') ? 'SRL' : 'Sportsbook';
+      const virtualPicks = picks.filter((item) => item.category === 'Virtuals');
+      const legs = picks.map((pick) => ({
+        match_id: pick.matchId, home_team: pick.homeTeam, away_team: pick.awayTeam,
+        sport_id: pick.sportId, sport_name: pick.sportName, competition_id: pick.competitionId,
+        competition_name: pick.competitionName, start_time: pick.startTime, market: pick.marketName,
+        market_specifiers: pick.marketSpecifiers, outcome_id: pick.outcomeId, outcome_key: pick.outcomeKey,
+        selection: pick.pick, odds: pick.odds, category: pick.category,
+      }));
+      const betDetails = {
+        p_market: picks.map((item) => item.match).join(' | '),
+        p_selection: picks.map((item) => `${item.pick} @ ${Number(item.odds).toFixed(2)}`).join(' | '),
+        p_stake: stakeAmount,
+        p_bet_legs: legs,
+      };
+      let placedBet;
+      if (useRegistrationBonus) {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        const accessToken = sessionData.session?.access_token;
+        if (!accessToken) throw new Error('Sign in again before placing this bet.');
+        const response = await fetch('/api/bonus-bet', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify(betDetails),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Unable to place the registration bonus bet.');
+        placedBet = payload.bet;
+      } else {
+        const { data, error } = await supabase.rpc('place_demo_bet', {
+          ...betDetails,
+          p_category: category,
+          p_virtual_match_keys: virtualPicks.map((item) => item.virtualKey).filter(Boolean),
+          p_predictions: virtualPicks.map((item) => item.prediction).filter(Boolean),
+        });
+        if (error) throw error;
+        placedBet = data;
+      }
+      const { data } = await supabase.auth.getSession();
+      await loadAccount(data.session?.user);
+      setPicks([]);
+      setUseRegistrationBonus(false);
+      setSlipModal(false);
+      const betId = Array.isArray(placedBet) ? placedBet[0]?.id : placedBet?.id;
+      const receipt = betId ? ` #${betId}` : '';
+      notify(useRegistrationBonus
+        ? `Bet${receipt} placed with registration bonus. Winnings pay profit only.`
+        : category === 'Virtuals'
+        ? `Preview bet${receipt} placed.`
+        : `Bet${receipt} placed. Stake deducted from your account balance.`);
+    } catch (error) { console.error('Unable to place bet:', error); notify(error.message || 'Unable to place the bet.'); }
+    finally { setBetBusy(false); }
+  };
+
+  const loadCasino = useCallback(async (force = false) => {
+    if ((casinoLoaded && !force) || casinoLoading) return;
+    setCasinoLoading(true);
+    setCasinoApiStatus('Loading catalogue…');
+    setCasinoStatus('Loading active casino games from PushVault…');
+    setCasinoError(false);
+    try {
+      const response = await fetch('/api/casino/games', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Unable to load casino games.');
+      if (!Array.isArray(payload.games)) throw new Error('Casino games API returned an invalid game list.');
+      setCasinoGames(payload.games);
+      setCasinoLoaded(true);
+      setCasinoApiStatus(payload.source === 'catalog' ? 'Catalog API connected' : 'Legacy catalogue active');
+      setCasinoStatus(`Showing ${payload.games.length} of ${payload.games.length} active casino games. Preview links open on the provider site.`);
+    } catch (error) {
+      console.error('Unable to load casino games:', error);
+      setCasinoApiStatus('Catalogue unavailable');
+      setCasinoStatus('Could not load the game catalogue. Retry the request or reopen Casino.');
+      setCasinoError(true);
+      notify(error.message || 'Unable to load casino games.');
+    } finally { setCasinoLoading(false); }
+  }, [casinoLoaded, casinoLoading, notify]);
+
+  const loadLeague = useCallback(async (category = leagueCategory) => {
+    const requestId = ++leagueLoadSequence.current;
+    setLeagueCategory(category);
+    const labels = { srl: 'SRL Games', english: 'English League', spanish: 'Spanish League', kenyan: 'Kenyan League', italian: 'Italian League', champions: 'Champions League' };
+    setLeagueLabel(labels[category] || 'SRL Games');
+    setLeagueMatches([]);
+    if (category !== 'srl') {
+      let cycle = 0;
+      try {
+        const saved = sessionStorage.getItem(`vyrobet-virtual-cycle:${category}`);
+        if (saved !== null && Number.isInteger(Number(saved)) && Number(saved) >= 0) cycle = Number(saved);
+      } catch { /* Session storage is optional. */ }
+      try {
+        const scheduleKey = `vyrobet-virtual-schedule:${category}`;
+        if (sessionStorage.getItem(scheduleKey) !== 'prematch-30s-goals-v1') {
+          cycle += 1;
+          sessionStorage.setItem(scheduleKey, 'prematch-30s-goals-v1');
+          sessionStorage.setItem(`vyrobet-virtual-cycle:${category}`, String(cycle));
+        }
+      } catch { /* Session storage is optional. */ }
+      setVirtualCycle(cycle);
+      const adminGames = adminLeagueGames[category] || adminState.vyroLeague?.gamesByLeague?.[category] || [];
+      const selectedFixtures = adminGames.map((game) => game.fixture).filter(Boolean);
+      const cachedFixtures = getStoredVirtualFixtures(category);
+      const retainedFixtures = [...selectedFixtures, ...cachedFixtures];
+      let providerFixtures = [];
+      let fillError = '';
+      if (buildVirtualLeagueQueue(retainedFixtures, [], category).length < MIN_UPCOMING_VIRTUAL_FIXTURES) {
+        setLeagueStatus('Loading upcoming fixtures for this league…');
+        try {
+          const response = await fetch('/api/events/all', {
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(20000),
+          });
+          const payload = await response.json();
+          if (!response.ok || payload.status_code !== 200 || !Array.isArray(payload.data?.matches)) {
+            throw new Error(payload.error || 'The upcoming fixtures response was invalid.');
+          }
+          providerFixtures = payload.data.matches;
+        } catch (error) {
+          console.error(`Unable to auto-fill ${category} Vyro League fixtures:`, error);
+          fillError = 'Automatic fixture fill is unavailable.';
+        }
+      }
+      if (requestId !== leagueLoadSequence.current) return;
+      const fixtures = buildVirtualLeagueQueue(retainedFixtures, providerFixtures, category);
+      const selectedIds = new Set(selectedFixtures.map(virtualFixtureId).filter(Boolean));
+      const selectedSet = new Set(selectedFixtures);
+      const autoFilledFixtures = fixtures.filter((fixture) => (
+        !selectedSet.has(fixture) && !selectedIds.has(virtualFixtureId(fixture))
+      ));
+      let cacheError = '';
+      try {
+        sessionStorage.setItem(`vyrobet-virtual-fixtures:${category}`, JSON.stringify(autoFilledFixtures));
+      } catch (error) {
+        console.warn(`Unable to cache ${category} virtual fixtures:`, error);
+        cacheError = 'This browser could not save the league fixture queue.';
+      }
+      setLeagueMatches(fixtures.map((match, index) => ({ match, index, virtual: true })));
+      const autoFilled = autoFilledFixtures.length > 0;
+      setLeagueFeedLabel(`${autoFilled ? 'Auto-filled virtual feed' : 'Admin virtual feed'} · ${fixtures.length} upcoming fixtures`);
+      const statusMessages = [];
+      if (fillError) statusMessages.push(`${fillError} Showing ${fixtures.length} fixtures for ${labels[category] || category}.`);
+      if (fixtures.length < MIN_UPCOMING_VIRTUAL_FIXTURES) {
+        statusMessages.push(`Only ${fixtures.length} upcoming ${fixtures.length === 1 ? 'fixture is' : 'fixtures are'} available for ${labels[category] || category}.`);
+      }
+      if (cacheError) statusMessages.push(cacheError);
+      setLeagueStatus(statusMessages.join(' '));
+      return;
+    }
+    setLeagueStatus('Loading SRL fixtures…');
+    setLeagueFeedLabel('Odibets SRL feed');
+    try {
+      const response = await fetch('/api/vyro-league', { headers: { Accept: 'application/json' } });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'The Vyro League feed request failed.');
+      if (payload.status_code !== 200 || !Array.isArray(payload.data?.matches)) throw new Error('The Vyro League feed returned an unexpected response.');
+      if (requestId !== leagueLoadSequence.current) return;
+      setLeagueMatches(payload.data.matches.map((match, index) => ({ match, index, virtual: false })));
+      setLeagueStatus(payload.data.matches.length ? '' : 'No SRL fixtures available. The sports provider has no upcoming SRL games at this time.');
+      setLeagueFeedLabel(`Odibets SRL · ${payload.data.matches.length} fixtures`);
+    } catch (error) {
+      console.error('Unable to load Vyro League SRL fixtures:', error);
+      if (requestId !== leagueLoadSequence.current) return;
+      setLeagueStatus('SRL feed unavailable. Check the server connection and try again.');
+      setLeagueFeedLabel('Feed unavailable');
+    }
+  }, [leagueCategory, adminLeagueGames, adminState]);
+
+  useEffect(() => {
+    if (page !== 'vyro-league' || leagueCategory !== 'srl') return undefined;
+    let active = true;
+    setLeagueResults([]);
+    setLeagueResultsLoading(true);
+    setLeagueResultsStatus('Loading previous SRL results…');
+    const today = providerDay();
+    const dates = Array.from({ length: 5 }, (_, index) => {
+      const date = new Date(`${today}T00:00:00.000Z`);
+      date.setUTCDate(date.getUTCDate() - index);
+      return date.toISOString().slice(0, 10);
+    });
+    Promise.allSettled(dates.map(loadHistoryResults))
+      .then((dailyResults) => {
+        if (!active) return;
+        const failures = dailyResults.filter((result) => result.status === 'rejected');
+        failures.forEach((result) => console.error('Unable to load an SRL results date:', result.reason));
+        const results = dailyResults.flatMap((result) => result.status === 'fulfilled' ? result.value : [])
+          .filter((result) => /srl/i.test(result.competitionName) && ['FT', 'AP'].includes(result.statusLabel))
+          .sort((left, right) => String(right.startTime).localeCompare(String(left.startTime)))
+        const rounds = new Map();
+        results.forEach((result) => {
+          const startTime = String(result.startTime || '');
+          const date = startTime.slice(0, 10) || 'unknown-date';
+          const hour = startTime.slice(11, 13) || 'unknown-hour';
+          const roundKey = `${result.competitionName}:${date}:${hour}`;
+          if (!rounds.has(roundKey)) {
+            rounds.set(roundKey, {
+              key: roundKey,
+              competitionName: result.competitionName,
+              startTime,
+              matches: [],
+            });
+          }
+          const round = rounds.get(roundKey);
+          round.matches.push(result);
+          if (startTime > round.startTime) round.startTime = startTime;
+        });
+        const latestRounds = [...rounds.values()]
+          .sort((left, right) => String(right.startTime).localeCompare(String(left.startTime)))
+          .slice(0, 5);
+        setLeagueResults(latestRounds);
+        setLeagueResultsStatus(latestRounds.length
+          ? ''
+          : failures.length
+            ? 'Previous SRL results are unavailable. Try again shortly.'
+            : 'No completed SRL results were returned for the latest five days.');
+      })
+      .finally(() => {
+        if (active) setLeagueResultsLoading(false);
+      });
+    return () => { active = false; };
+  }, [page, leagueCategory]);
+
+  const initVirtualSession = useCallback((match, index, category, cycle = 0, scheduledStartAt = Date.now()) => {
+    const matchId = String(match.parent_match_id || match.game_id || `virtual-${index}`);
+    const key = `${category}:${cycle}:${matchId}`;
+    if (virtualSessions[key]) return virtualSessions[key];
+    let session;
+    try { session = JSON.parse(sessionStorage.getItem(`vyrobet-virtual:${key}`) || 'null'); } catch { session = null; }
+    if (!session || !Number.isFinite(session.startedAt) || !Number.isFinite(session.duration) || !session.homeTeam || !session.awayTeam) {
+      let hash = 2166136261;
+      for (const char of key) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
+      hash >>>= 0;
+      const outcome = hash % 3;
+      const home = outcome === 0 ? 1 + (hash % 3) : outcome === 1 ? 1 + (hash % 2) : hash % 2;
+      const away = outcome === 0 ? hash % 2 : outcome === 1 ? home : 1 + (hash % 3);
+      session = {
+        key, category, cycle, matchId, startedAt: scheduledStartAt, halfDuration: 25000, duration: VIRTUAL_MATCH_DURATION_MS,
+        homeTeam: String(match.home_team || 'Home team'), awayTeam: String(match.away_team || 'Away team'),
+        finalHome: home, finalAway: away, goalEvents: createVirtualGoalEvents(home, away, hash),
+        finalOutcome: outcome === 0 ? '1' : outcome === 1 ? 'X' : '2',
+      };
+      try { sessionStorage.setItem(`vyrobet-virtual:${key}`, JSON.stringify(session)); } catch { /* Storage is optional. */ }
+    }
+    setVirtualSessions((previous) => ({ ...previous, [key]: session }));
+    return session;
+  }, [virtualSessions]);
+
+  useEffect(() => {
+    if (page !== 'vyro-league' || leagueCategory === 'srl') return;
+    const first = leagueMatches.find((item) => item.virtual);
+    let cycleStart = Date.now() + VIRTUAL_PREMATCH_WINDOW_MS;
+    if (first) {
+      const firstMatchId = String(first.match.parent_match_id || first.match.game_id || `virtual-${first.index}`);
+      const firstKey = `${leagueCategory}:${virtualCycle}:${firstMatchId}`;
+      let firstSession = virtualSessions[firstKey];
+      if (!firstSession) {
+        try { firstSession = JSON.parse(sessionStorage.getItem(`vyrobet-virtual:${firstKey}`) || 'null'); } catch { firstSession = null; }
+      }
+      if (Number.isFinite(firstSession?.startedAt)) cycleStart = firstSession.startedAt;
+    }
+    const startTimes = virtualFixtureStartTimes(cycleStart, leagueMatches.length);
+    leagueMatches.forEach(({ match, index, virtual }, position) => {
+      if (virtual) initVirtualSession(match, index, leagueCategory, virtualCycle, startTimes[position]);
+    });
+  }, [page, leagueCategory, leagueMatches, virtualCycle, virtualSessions, initVirtualSession]);
+
+  const [virtualTick, setVirtualTick] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setVirtualTick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const virtualStateFor = (key) => {
+    const session = virtualSessions[key];
+    if (!session) return null;
+    const elapsedFromStart = virtualTick - session.startedAt;
+    const kickoffPending = elapsedFromStart < 0;
+    const elapsed = Math.max(0, elapsedFromStart);
+    const half = session.halfDuration || 25000;
+    const duration = session.duration || 50000;
+    const first = elapsed < half;
+    const finished = elapsed >= duration;
+    const score = scoreVirtualGoals(session.goalEvents, elapsed);
+    const recentGoal = score.latestGoal && elapsed - score.latestGoal.at < 5000
+      ? { team: score.latestGoal.team === 'home' ? session.homeTeam : session.awayTeam }
+      : null;
+    return {
+      status: kickoffPending ? 'Upcoming' : finished ? 'Finished' : 'Live',
+      phase: kickoffPending ? 'Kickoff' : finished ? 'Full time' : first ? 'First half' : 'Second half',
+      startedAt: session.startedAt,
+      remaining: kickoffPending ? -elapsedFromStart : finished ? 0 : first ? half - elapsed : duration - elapsed,
+      homeScore: kickoffPending ? 0 : finished ? session.finalHome : score.home,
+      awayScore: kickoffPending ? 0 : finished ? session.finalAway : score.away,
+      goal: kickoffPending ? null : recentGoal,
+      outcome: session.finalOutcome,
+    };
+  };
+
+  const virtualResultSessions = useMemo(() => {
+    const sessions = new Map(Object.values(virtualSessions).map((session) => [String(session.key), session]));
+    getStoredVirtualSessions().forEach((session) => sessions.set(String(session.key), session));
+    return [...sessions.values()].filter((session) => (
+      (session.category || String(session.key).split(':')[0]) === leagueCategory
+    ));
+  }, [virtualSessions, leagueCategory]);
+
+  const virtualLeagueRounds = useMemo(() => {
+    const rounds = new Map();
+    virtualResultSessions.forEach((session) => {
+      const completedAt = session.startedAt + session.duration;
+      if (virtualTick < completedAt) return;
+      const cycleValue = Number(session.cycle ?? String(session.key).split(':')[1] ?? 0);
+      const cycle = Number.isInteger(cycleValue) && cycleValue >= 0 ? cycleValue : 0;
+      const key = String(cycle);
+      if (!rounds.has(key)) rounds.set(key, { key, cycle, completedAt: 0, sessions: [] });
+      const round = rounds.get(key);
+      round.completedAt = Math.max(round.completedAt, completedAt);
+      round.sessions.push(session);
+    });
+    return [...rounds.values()]
+      .sort((left, right) => right.cycle - left.cycle)
+      .slice(0, 5);
+  }, [virtualResultSessions, virtualTick]);
+
+  useEffect(() => {
+    if (!account.signedIn || !supabase) return;
+    const pending = account.bets.filter((bet) => bet.category === 'Virtuals' && bet.status === 'Pending' && bet.virtual_match_keys.length);
+    pending.forEach(async (bet) => {
+      if (settlingVirtualBetIds.current.has(String(bet.id))) return;
+      const sessions = bet.virtual_match_keys.map((key) => {
+        if (virtualSessions[key]) return virtualSessions[key];
+        try { return JSON.parse(sessionStorage.getItem(`vyrobet-virtual:${key}`) || 'null'); } catch { return null; }
+      });
+      if (sessions.some((session) => !session || virtualTick < session.startedAt + session.duration)) return;
+      settlingVirtualBetIds.current.add(String(bet.id));
+      const outcomes = sessions.map((session) => session.finalOutcome);
+      const result = outcomes.join(' | ');
+      const status = bet.predictions.every((outcome, index) => outcome === outcomes[index]) ? 'Won' : 'Lost';
+      try {
+        const { data, error } = await supabase.rpc('settle_demo_bet', { p_bet_id: bet.id, p_status: status, p_result: result });
+        if (error) throw error;
+        if (!data || !['Won', 'Lost', 'Cancelled'].includes(data.status) || !Number.isFinite(Number(data.balance))) throw new Error('Bet settlement returned an invalid response.');
+        await loadAccount({ id: account.userId, email: account.email });
+      } catch (error) {
+        settlingVirtualBetIds.current.delete(String(bet.id));
+        console.error('Unable to settle virtual bet:', error);
+      }
+    });
+  }, [virtualTick, account.signedIn, account.userId, account.email, account.bets, virtualSessions, supabase, loadAccount]);
+
+  useEffect(() => {
+    if (
+      page !== 'vyro-league'
+      || leagueCategory === 'srl'
+      || adminState.vyroLeague?.rotationMode === 'fixed'
+      || leagueMatches.length === 0
+    ) {
+      window.clearTimeout(virtualRotationTimer.current);
+      virtualRotationTimer.current = null;
+      return undefined;
+    }
+    const sessions = leagueMatches.filter((item) => item.virtual).map((item) => {
+      const key = `${leagueCategory}:${virtualCycle}:${String(item.match.parent_match_id || item.match.game_id || `virtual-${item.index}`)}`;
+      return virtualSessions[key];
+    });
+    if (sessions.length !== leagueMatches.length || sessions.some((session) => !session || virtualTick < session.startedAt + session.duration)) {
+      window.clearTimeout(virtualRotationTimer.current);
+      virtualRotationTimer.current = null;
+      return undefined;
+    }
+    if (virtualRotationTimer.current) return undefined;
+    virtualRotationTimer.current = window.setTimeout(() => {
+      virtualRotationTimer.current = null;
+      const nextCycle = virtualCycle + 1;
+      try { sessionStorage.setItem(`vyrobet-virtual-cycle:${leagueCategory}`, String(nextCycle)); } catch { /* Session storage is optional. */ }
+      setVirtualCycle(nextCycle);
+    }, 10000);
+  }, [page, leagueCategory, virtualCycle, leagueMatches, virtualSessions, virtualTick, adminState.vyroLeague?.rotationMode]);
+
+  const loadJackpotResults = async (type) => {
+    const games = adminState[type]?.games || [];
+    const dates = [...new Set(games.map((game) => String(game.fixture?.start_time || game.time || '').slice(0, 10)).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)))];
+    if (!dates.length) return;
+    try {
+      const fetched = await Promise.all(dates.map(async (date) => {
+        const response = await fetch(`${RESULTS_URL}?date=${encodeURIComponent(date)}`, { headers: { Accept: 'application/json' } });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Results unavailable.');
+        return getProviderResults(payload);
+      }));
+      const completed = fetched.flat().filter((result) => result.statusLabel === 'FT').map((result) => ({
+        parent_match_id: result.matchId, sport_id: result.sportId, sport_name: result.sportName,
+        competition_name: result.competitionName, home_team: result.homeTeam, away_team: result.awayTeam,
+        start_time: result.startTime, status_desc: 'Finished', result: result.score,
+      }));
+      saveFinalResults(completed);
+    } catch (error) { console.error(`Unable to load historical jackpot results for ${type}:`, error); }
+  };
+
+  useEffect(() => {
+    if (page === 'jackpots') { loadJackpotResults('daily'); loadJackpotResults('weekly'); }
+  // Jackpot result refresh should happen on page entry and admin-state changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, adminState]);
+
+  const savePrediction = async (type, index, outcome) => {
+    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Sign in to save jackpot predictions.'); return; }
+    const games = adminState[type]?.games || [];
+    if (games.some((game) => {
+      const starts = new Date(String(game.fixture?.start_time || game.time || '').replace(' ', 'T')).getTime();
+      return Number.isFinite(starts) && starts <= Date.now();
+    })) { notify('Betting closed because a jackpot game has started.'); return; }
+    try {
+      const previous = jackpotPredictions[type][index];
+      if (previous === outcome) {
+        const { error } = await supabase.from('jackpot_predictions').delete().eq('user_id', account.userId).eq('jackpot_type', type).eq('game_index', index);
+        if (error) throw error;
+        setJackpotPredictions((state) => ({ ...state, [type]: Object.fromEntries(Object.entries(state[type]).filter(([key]) => Number(key) !== index)) }));
+      } else {
+        const { error } = await supabase.from('jackpot_predictions').upsert({ user_id: account.userId, jackpot_type: type, game_index: index, outcome });
+        if (error) throw error;
+        setJackpotPredictions((state) => ({ ...state, [type]: { ...state[type], [index]: outcome } }));
+      }
+      notify('Jackpot prediction saved to Supabase.');
+    } catch (error) { console.error(error); notify(error.message || 'Unable to save the jackpot prediction.'); }
+  };
+
+  const setJackpotAction = async (type, action) => {
+    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Sign in to manage jackpot predictions.'); return; }
+    const games = adminState[type]?.games || [];
+    const past = games.some((game) => {
+      const starts = new Date(String(game.fixture?.start_time || game.time || '').replace(' ', 'T')).getTime();
+      return Number.isFinite(starts) && starts <= Date.now();
+    });
+    if (action !== 'clear' && past) { notify('Betting closed because a jackpot game has started.'); return; }
+    setJackpotBusy(type);
+    try {
+      if (action === 'clear') {
+        const { error } = await supabase.from('jackpot_predictions').delete().eq('user_id', account.userId).eq('jackpot_type', type);
+        if (error) throw error;
+        setJackpotPredictions((state) => ({ ...state, [type]: {} }));
+        notify('Cleared all jackpot predictions.');
+      } else {
+        const rows = games.map((_, game_index) => ({ user_id: account.userId, jackpot_type: type, game_index, outcome: ['1', 'X', '2'][Math.floor(Math.random() * 3)] }));
+        const { error } = await supabase.from('jackpot_predictions').upsert(rows);
+        if (error) throw error;
+        setJackpotPredictions((state) => ({ ...state, [type]: Object.fromEntries(rows.map((row) => [row.game_index, row.outcome])) }));
+        notify(`Auto selected predictions for all ${games.length} ${type} jackpot games.`);
+      }
+    } catch (error) { console.error(error); notify(error.message || 'Unable to update jackpot predictions.'); }
+    finally { setJackpotBusy(''); }
+  };
+
+  const submitJackpot = async (type) => {
+    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Sign in to manage jackpot predictions.'); return; }
+    const jackpot = adminState[type] || {};
+    const games = Array.isArray(jackpot.games) ? jackpot.games : [];
+    const predictions = jackpotPredictions[type] || {};
+    if (!games.length || Object.keys(predictions).length !== games.length) { notify('Select 1, X, or 2 for every game before submitting.'); return; }
+    const stakeValue = Number(jackpot.stake || (type === 'daily' ? 20 : 49));
+    if (!Number.isFinite(stakeValue) || stakeValue <= 0) { notify('The jackpot stake is invalid.'); return; }
+    if (stakeValue > balance) { notify('Insufficient balance for this jackpot entry.'); return; }
+    const ids = games.map((game) => String(game.fixture?.parent_match_id || game.fixture?.game_id || game.match_id || game.matchId || '')).filter(Boolean);
+    if (ids.length !== games.length) { notify('Every jackpot game needs a valid match ID.'); return; }
+    const existingEntry = account.bets.some((bet) => (
+      bet.category === 'Jackpots'
+      && bet.status === 'Pending'
+      && Array.isArray(bet.virtual_match_keys)
+      && bet.virtual_match_keys.length === ids.length
+      && bet.virtual_match_keys.every((matchId, index) => String(matchId) === ids[index])
+    ));
+    if (existingEntry) { notify('A pending jackpot entry already exists for this round.'); return; }
+    const legs = games.map((game, index) => {
+      const fixture = game.fixture || {};
+      const outcome = String(predictions[index] || '');
+      const market = (fixture.markets || []).find((item) => /1\s*x\s*2|match\s*odds/i.test(String(item.odd_type || '')));
+      const outcomeData = (market?.outcomes || []).find((item) => String(item.outcome_key || '') === outcome);
+      const odds = Number(outcomeData?.odd_value);
+      const home = String(fixture.home_team || game.teams?.split(' vs ')[0] || 'Home team');
+      const away = String(fixture.away_team || game.teams?.split(' vs ')[1] || 'Away team');
+      return {
+        match_id: ids[index], home_team: home, away_team: away,
+        sport_id: String(fixture.sport_id || ''), sport_name: String(fixture.sport_name || 'Soccer'),
+        competition_id: String(fixture.competition_id || ''), competition_name: String(fixture.competition_name || ''),
+        start_time: String(fixture.start_time || game.time || ''), market: '1X2', market_specifiers: '',
+        outcome_id: String(outcomeData?.outcome_id || outcome), outcome_key: outcome,
+        selection: outcome === '1' ? home : outcome === '2' ? away : 'Draw',
+        odds: Number.isFinite(odds) && odds > 0 ? odds : 1, category: 'Jackpots',
+      };
+    });
+    setJackpotBusy(type);
+    try {
+      const label = type === 'daily' ? 'Daily Jackpot' : 'Weekly Jackpot';
+      const { error } = await supabase.rpc('place_demo_bet', {
+        p_market: `${label} | ${games.map((game) => game.teams || `${game.fixture?.home_team || 'Home team'} vs ${game.fixture?.away_team || 'Away team'}`).join(' | ')}`,
+        p_selection: legs.map((leg) => `${leg.selection} @ ${leg.odds.toFixed(2)}`).join(' | '),
+        p_category: 'Jackpots', p_stake: stakeValue, p_virtual_match_keys: ids,
+        p_predictions: games.map((_, index) => predictions[index]), p_bet_legs: legs,
+      });
+      if (error) throw error;
+      const { data } = await supabase.auth.getSession();
+      await loadAccount(data.session?.user);
+      notify(`${type === 'daily' ? 'Daily' : 'Weekly'} jackpot entry placed.`);
+    } catch (error) { console.error(error); notify(error.message || 'Unable to place the jackpot entry.'); }
+    finally { setJackpotBusy(''); }
+  };
+
+  const handleSignIn = async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setAuthError('');
+    if (!supabase) { setAuthError('Supabase is unavailable. Check the project configuration.'); return; }
+    setAccountLoading(true);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email: form.get('email'), password: form.get('password') });
+      if (error) throw error;
+      await loadAccount(data.user);
+      setAuthModal('');
+      setPage('account');
+      notify('Signed in with Supabase. Your account area is ready.');
+    } catch (error) { setAuthError(error.message || 'Supabase authentication failed.'); }
+    finally { setAccountLoading(false); }
+  };
+  const handleJoin = async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get('password') || '');
+    if (password !== form.get('confirmPassword')) { setAuthError('Passwords do not match.'); return; }
+    const phone = normalizePhone(form.get('phone'));
+    if (!phone) { setAuthError('Enter a valid Kenyan mobile number, e.g. 0712 345 678.'); return; }
+    if (!supabase) { setAuthError('Supabase is unavailable. Check the project configuration.'); return; }
+    const registration = { email: String(form.get('email')), password, name: String(form.get('name')), phone };
+    setAccountLoading(true);
+    setAuthError('');
+    try {
+      const { error } = await supabase.auth.signInWithOtp({ email: registration.email, options: { shouldCreateUser: true, data: { full_name: registration.name, phone } } });
+      if (error) throw error;
+      setPendingRegistration(registration);
+      setAuthModal('confirm');
+      setConfirmationStatus('');
+      notify('An eight-digit confirmation code was sent to your email.');
+    } catch (error) { setAuthError(error.message || 'Unable to request confirmation.'); }
+    finally { setAccountLoading(false); }
+  };
+  const verifyEmail = async (event) => {
+    event.preventDefault();
+    if (!pendingRegistration || !supabase) return;
+    const code = String(new FormData(event.currentTarget).get('code') || '').trim();
+    setAccountLoading(true);
+    try {
+      const { data, error } = await supabase.auth.verifyOtp({ email: pendingRegistration.email, token: code, type: 'email' });
+      if (error) throw error;
+      const { error: updateError } = await supabase.auth.updateUser({ password: pendingRegistration.password, data: { full_name: pendingRegistration.name, phone: pendingRegistration.phone } });
+      if (updateError) throw updateError;
+      const { error: profileError } = await supabase.from('account_profiles').update({ email: pendingRegistration.email, full_name: pendingRegistration.name, phone: pendingRegistration.phone }).eq('user_id', data.user.id);
+      if (profileError) throw profileError;
+      let bonusMessage = 'Email confirmed. Your account has been created.';
+      const { data: bonusAward, error: bonusError } = await supabase.rpc('claim_registration_bonus');
+      if (bonusError) {
+        console.error('Unable to claim registration bonus:', bonusError);
+        bonusMessage = 'Email confirmed. Your account is ready, but the registration bonus could not be credited. Contact customer care for help.';
+      } else if (bonusAward?.awarded) {
+        bonusMessage = 'Email confirmed. Your KSh 20 registration bonus is ready for qualifying sportsbook bets.';
+      } else if (bonusAward?.eligible === false) {
+        bonusMessage = 'Email confirmed. The registration bonus is only for accounts created after the offer launched.';
+      } else if (bonusAward?.eligible) {
+        bonusMessage = 'Email confirmed. The registration bonus has already been claimed for this account.';
+      }
+      await loadAccount(data.user);
+      setAuthModal('');
+      setPendingRegistration(null);
+      setPage('account');
+      notify(bonusMessage);
+    } catch (error) { setConfirmationStatus(error.message || 'Unable to confirm the email code.'); }
+    finally { setAccountLoading(false); }
+  };
+  const resendCode = async () => {
+    if (!pendingRegistration || !supabase) { notify('Start registration again before requesting a new code.'); return; }
+    try {
+      const { error } = await supabase.auth.signInWithOtp({ email: pendingRegistration.email, options: { shouldCreateUser: true } });
+      if (error) throw error;
+      setConfirmationStatus('A new confirmation code was sent to your email.');
+    } catch (error) { setConfirmationStatus(error.message || 'Unable to resend the confirmation code.'); }
+  };
+
+  const availableWithdrawal = useMemo(() => {
+    const transactions = account.transactions || [];
+    const today = providerDay();
+    const withdrawn = transactions.filter((item) => item.type === 'Withdrawal' && providerDayOf(item.createdAt) === today).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const winnings = transactions.filter((item) => item.type === 'Winnings').reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    return { available: Math.max(0, Math.min(winnings - withdrawn, balance, 50000 - withdrawn)), dailyRemaining: Math.max(0, 50000 - withdrawn) };
+  }, [account.transactions, balance]);
+  useEffect(() => setWithdrawAvailability(availableWithdrawal), [availableWithdrawal]);
+  const submitWallet = async (event, type) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const amount = Number(form.get('amount'));
+    const phoneNumber = normalizePhone(account.phone);
+    if (!Number.isFinite(amount) || amount <= 0) { setWalletStatus((state) => ({ ...state, [type]: 'Enter a valid amount in KSh.' })); return; }
+    if (type === 'Withdrawal') {
+      if (amount < 100 || amount > 50000) { setWalletStatus((state) => ({ ...state, [type]: 'Withdraw between KSh 100 and KSh 50,000.' })); return; }
+      if (amount > availableWithdrawal.available) { setWalletStatus((state) => ({ ...state, [type]: `Only ${kes(availableWithdrawal.available)} of winnings is available to withdraw.` })); return; }
+    }
+    if (!phoneNumber) { setWalletStatus((state) => ({ ...state, [type]: 'Update your registered Kenyan mobile number in My account → Profile first.' })); return; }
+    if (!supabase || !account.signedIn || transactionBusy) { notify('Sign in before making a transaction.'); return; }
+    if (type === 'Deposit') setDepositTransactionId('');
+    setTransactionBusy(true);
+    setWalletStatus((state) => ({ ...state, [type]: type === 'Deposit' ? 'Sending STK Push…' : 'Submitting…' }));
+    let depositCountdownTimer;
+    try {
+      let depositConfirmed = false;
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error('Authentication required.');
+      const response = await fetch(type === 'Deposit' ? '/api/pay/deposit' : '/api/pay/withdraw', {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ amount, method: type === 'Deposit' ? 'M-Pesa Paybill' : 'M-Pesa B2C', phoneNumber }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Unable to process the M-Pesa request.');
+      if (payload.transactionReference) {
+        const startedAt = Date.now();
+        if (type === 'Deposit') {
+          setWalletStatus((state) => ({ ...state, Deposit: 'STK prompt sent. Enter your M-Pesa PIN on your phone.' }));
+          setDepositCountdown(Math.ceil(DEPOSIT_CONFIRMATION_TIMEOUT_MS / 1000));
+          depositCountdownTimer = window.setInterval(() => {
+            const remaining = Math.max(0, Math.ceil((DEPOSIT_CONFIRMATION_TIMEOUT_MS - (Date.now() - startedAt)) / 1000));
+            setDepositCountdown(remaining);
+          }, 1000);
+        } else {
+          setWalletStatus((state) => ({ ...state, Withdrawal: 'Withdrawal request sent. Waiting for Safaricom confirmation.' }));
+        }
+        while (Date.now() - startedAt < DEPOSIT_CONFIRMATION_TIMEOUT_MS) {
+          const { data, error } = await supabase.from('transactions').select('id,status').eq('external_reference', payload.transactionReference).maybeSingle();
+          if (error) throw error;
+          if (type === 'Deposit' && data?.id && data.status !== 'Completed') setDepositTransactionId(String(data.id));
+          if (data?.status === 'Completed') { depositConfirmed = type === 'Deposit'; break; }
+          if (data?.status === 'Failed') throw new Error('M-Pesa request failed. Please try again.');
+          await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        }
+        if (type === 'Deposit' && !depositConfirmed) {
+          await loadAccount(sessionData.session?.user);
+          setWalletStatus((state) => ({
+            ...state,
+            Deposit: 'Still waiting for the deposit confirmation. If you were charged, open the separate receipt-report form to contact admin.',
+          }));
+          return;
+        }
+      }
+      await loadAccount(sessionData.session?.user);
+      setWalletModal('');
+      notify(type === 'Deposit'
+        ? depositConfirmed ? `Congratulations! ${kes(Math.round(amount))} has been added to your wallet.` : 'STK Push sent. Enter your M-Pesa PIN to complete the deposit.'
+        : 'Withdrawal submitted. Safaricom will confirm the payout.');
+    } catch (error) {
+      console.error('Supabase transaction failed:', error);
+      if (type === 'Deposit') {
+        try {
+          const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          await loadAccount(sessionData.session?.user);
+        } catch (refreshError) {
+          console.error('Unable to refresh deposit request:', refreshError);
+        }
+      }
+      setWalletStatus((state) => ({ ...state, [type]: error.message || 'Unable to record the transaction.' }));
+    }
+    finally {
+      if (depositCountdownTimer) window.clearInterval(depositCountdownTimer);
+      setDepositCountdown(null);
+      setTransactionBusy(false);
+    }
+  };
+
+  const submitDepositClaim = async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const receiptCode = String(form.get('receiptCode') || '').trim().toUpperCase();
+    const transactionId = String(form.get('transactionId') || '');
+    const amount = transactionId ? null : Number(form.get('amount'));
+    if (!/^[A-Z0-9]{6,20}$/.test(receiptCode)) {
+      setDepositClaimStatus('Enter the M-Pesa transaction code from your receipt.');
+      return;
+    }
+    if (!transactionId && (!Number.isFinite(amount) || amount <= 0)) {
+      setDepositClaimStatus('Enter the amount shown in your M-Pesa receipt.');
+      return;
+    }
+    if (!supabase || !account.signedIn) {
+      setDepositClaimStatus('Sign in before reporting a deposit.');
+      return;
+    }
+    setDepositClaimBusy(true);
+    setDepositClaimStatus('Submitting your receipt for review…');
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session?.user) throw new Error('Authentication required.');
+      const { error } = await supabase.rpc('submit_deposit_reconciliation_claim', {
+        p_receipt_code: receiptCode,
+        p_amount: amount,
+        p_transaction_id: transactionId ? Number(transactionId) : null,
+      });
+      if (error) throw error;
+      await loadAccount(sessionData.session.user);
+      formElement.reset();
+      setDepositTransactionId('');
+      setDepositClaimStatus('Receipt submitted. An admin will verify it before any funds are credited.');
+    } catch (error) {
+      console.error('Unable to submit deposit receipt:', error);
+      setDepositClaimStatus(error.message || 'Unable to submit the M-Pesa receipt.');
+    } finally { setDepositClaimBusy(false); }
+  };
+
+  const saveProfile = async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const phone = normalizePhone(data.get('phone'));
+    if (!phone) { notify('Enter a valid Kenyan mobile number, e.g. 0712 345 678.'); return; }
+    try {
+      const { error } = await supabase.from('account_profiles').update({ email: data.get('email'), full_name: data.get('name'), phone }).eq('user_id', account.userId);
+      if (error) throw error;
+      const { data: sessionData } = await supabase.auth.getSession();
+      await loadAccount(sessionData.session?.user);
+      notify('Supabase profile saved.');
+    } catch (error) { console.error(error); notify(error.message || 'Unable to save the profile.'); }
+  };
+  const signOut = async () => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) { notify(error.message || 'Unable to sign out.'); return; }
+    setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '' });
+    setUseRegistrationBonus(false);
+    setPage('sports');
+    notify('Signed out of Supabase.');
+  };
+
+  useEffect(() => {
+    const refreshSettlements = async () => {
+      const latest = accountRef.current;
+      if (!latest.signedIn || !supabase || transactionBusy || betBusy) return;
+      const pending = latest.bets.filter((bet) => bet.category === 'Sportsbook' && bet.status === 'Pending').map((bet) => bet.id);
+      if (!pending.length) return;
+      try {
+        const [profile, bets, txs] = await Promise.all([
+          supabase.from('account_profiles').select('*').eq('user_id', latest.userId).maybeSingle(),
+          supabase.from('bets').select('id,status,result,settled_at').in('id', pending),
+          supabase.from('transactions').select('*').eq('user_id', latest.userId).order('created_at', { ascending: false }),
+        ]);
+        if (profile.error || bets.error || txs.error) throw (profile.error || bets.error || txs.error);
+        setAccount((previous) => ({
+          ...previous,
+          balance: Number(profile.data?.balance) || previous.balance,
+          bonusBalance: Number(profile.data?.bonus_balance) || 0,
+          bets: previous.bets.map((bet) => {
+            const changed = bets.data?.find((row) => String(row.id) === String(bet.id));
+            return changed ? { ...bet, status: changed.status, result: changed.result || '', settled_at: changed.settled_at || '' } : bet;
+          }),
+          transactions: (txs.data || []).map((item) => ({
+            id: item.id, createdAt: item.created_at, date: new Date(item.created_at).toLocaleDateString(), type: item.type,
+            method: item.method, phoneNumber: item.phone_number || '', amount: Number(item.amount), status: item.status,
+          })),
+        }));
+      } catch (error) { console.error('Unable to refresh sportsbook settlement status:', error); }
+    };
+    refreshSettlements();
+    const timer = window.setInterval(() => { if (!document.hidden) refreshSettlements(); }, 30000);
+    return () => window.clearInterval(timer);
+  }, [account.signedIn, account.userId, supabase, transactionBusy, betBusy]);
+
+  const deletePendingBet = async (bet) => {
+    if (!supabase || bet.status !== 'Pending') return;
+    if (hasStartedBetFixture(bet)) {
+      notify('This bet cannot be deleted because a fixture has started or its start time cannot be verified.');
+      return;
+    }
+    const isBonusBet = Number(bet.bonus_stake) > 0;
+    const refundDestination = isBonusBet ? 'registration bonus balance' : 'cash balance';
+    if (!window.confirm(`Delete this pending bet and return ${kes(bet.stake)} to your ${refundDestination}?`)) return;
+    try {
+      const { data, error } = await supabase.rpc('delete_pending_bet', { p_bet_id: bet.id });
+      if (error) throw error;
+      if (!data?.deleted || !Number.isFinite(Number(data.balance))) throw new Error('Bet deletion returned an invalid response.');
+      setAccount((state) => ({
+        ...state,
+        balance: Number(data.balance),
+        bonusBalance: Number.isFinite(Number(data.bonus_balance)) ? Number(data.bonus_balance) : state.bonusBalance,
+        bets: state.bets.filter((item) => String(item.id) !== String(bet.id)),
+        transactions: data.transaction ? [{ id: data.transaction.id, createdAt: data.transaction.created_at, date: new Date(data.transaction.created_at).toLocaleDateString(), type: data.transaction.type, method: data.transaction.method, amount: Number(data.transaction.amount), status: data.transaction.status }, ...state.transactions] : state.transactions,
+      }));
+      notify(`Pending bet deleted; ${kes(bet.stake)} returned to your ${refundDestination}.`);
+    } catch (error) { console.error(error); notify(error.message || 'Unable to delete the pending bet.'); }
+  };
+
+  const selectJackpotBetFilter = (value) => { setJackpotBetFilter(value); setJackpotMyBetsPage(1); };
+  const selectVirtualBetFilter = (value) => { setVirtualBetFilter(value); setVirtualBetsPage(1); };
+  const jackpotBets = account.bets.filter((bet) => bet.category === 'Jackpots');
+  const filteredJackpotBets = jackpotBets.filter((bet) => jackpotBetFilter === 'All' || String(bet.market || '').toLowerCase().startsWith(jackpotBetFilter === 'daily' ? 'daily jackpot' : 'weekly jackpot'));
+  const virtualBets = account.bets.filter((bet) => bet.category === 'Virtuals');
+  const filteredVirtualBets = virtualBets.filter((bet) => virtualBetFilter === 'All' || bet.status === virtualBetFilter);
+  const jackpotGames = adminState[jackpotType]?.games || [];
+  const jackpotConfig = adminState[jackpotType] || {};
+  const jackpotClosed = jackpotGames.some((game) => {
+    const starts = new Date(String(game.fixture?.start_time || game.time || '').replace(' ', 'T')).getTime();
+    return Number.isFinite(starts) && starts <= Date.now();
+  });
+  const jackpotOutcomes = jackpotGames.map((game) => {
+    const matchId = String(game.fixture?.parent_match_id || game.fixture?.game_id || game.match_id || game.matchId || '');
+    const sportIdValue = String(game.fixture?.sport_id || game.sport_id || '');
+    const result = sportsBookResults.find((item) => String(item.matchId) === matchId && (!sportIdValue || !item.sportId || String(item.sportId) === sportIdValue));
+    const score = String(result?.score || '').split(':').map(Number);
+    return !result || score.length !== 2 ? '' : score[0] > score[1] ? '1' : score[0] < score[1] ? '2' : 'X';
+  });
+  const matchedCount = jackpotOutcomes.filter(Boolean).length;
+  const jackpotCorrect = jackpotOutcomes.reduce((total, outcome, index) => total + (outcome && jackpotPredictions[jackpotType][index] === outcome ? 1 : 0), 0);
+
+  const filteredCasinoGames = casinoGames.filter((game) => {
+    const categories = new Set([game.category, ...(game.categories || [])].map((value) => String(value).toLowerCase()));
+    if (casinoCategory === 'all') return true;
+    if (casinoCategory === 'casino') return categories.has('casino') || categories.has('slots');
+    if (casinoCategory === 'featured') return game.isFeatured || game.isHot;
+    return categories.has(casinoCategory);
+  });
+  const visibleMatches = matches.filter((match) => {
+    const status = matchStatus(match);
+    const compMatch = competitionId === 'all' || String(match.competition_id || '') === String(competitionId);
+    return (selectedStatus === 'All' || status === selectedStatus) && compMatch;
+  });
+
+  const loadMoreFixtures = (event) => {
+    const remaining = event.currentTarget.scrollHeight - event.currentTarget.scrollTop - event.currentTarget.clientHeight;
+    if (remaining < 180 && fixtureLimit < visibleMatches.length) setFixtureLimit((value) => value + PAGE_SIZE);
+  };
+
+  const [countdownNow, setCountdownNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setCountdownNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const heroContent = [
+    { kicker: 'YOUR GAME, YOUR MOMENT', title: <>Make every<br /><span>moment count.</span></>, body: 'Catch the action on the field, then switch things up in the casino. Your next favorite moment starts here.', trust: 'Sportsbook and casino entertainment', actions: [['Explore sports', 'sports'], ['Visit the casino', 'casino']], className: 'welcome' },
+    { kicker: 'DAILY & WEEKLY JACKPOTS', title: <>Big moments.<br /><span>Jackpot picks.</span></>, body: 'Explore the Daily and Weekly Jackpot pages, with featured games selected for each round.', trust: 'No live entries or payouts available', actions: [['Explore jackpots', 'jackpots'], ['Vyro League', 'vyro-league']], className: 'jackpots' },
+    { kicker: 'VYRO LEAGUE', title: <>Fast, fresh.<br /><span>League action.</span></>, body: 'Explore Vyro League and simulated reality fixtures alongside selected competitions.', trust: 'Simulated fixtures and odds', actions: [['Explore Vyro League', 'vyro-league'], ['Browse sports', 'sports']], className: 'league' },
+    { kicker: 'CASINO OFFER', title: <>Deposit <span>KSh 99</span><br />Get 20 spins.</>, body: 'Reward crediting and promotional spins are not available yet.', trust: '', actions: [['View promotions', 'promotions'], ['Visit the casino', 'casino']], className: 'deposit' },
+    { kicker: 'APP OFFER', title: <>Download the app.<br /><span>Unlock 10 spins.</span></>, body: 'This offer is not available yet; no spins are currently issued.', trust: '', actions: [['Get the app', 'app'], ['View promotions', 'promotions']], className: 'app' },
+    { kicker: 'REGISTRATION BONUS', title: <>Register an account.<br /><span>Get KSh 20.</span></>, body: 'Complete email confirmation to receive a one-time KSh 20 bonus for qualifying sportsbook accumulators (5+ fixtures, odds of 2.00+ each).', trust: '', actions: [['Join now', 'join'], ['Explore sports', 'sports']], className: 'register' },
+  ];
+  useEffect(() => {
+    if (page !== 'sports' || heroPaused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const timer = window.setInterval(() => setHeroIndex((value) => (value + 1) % heroContent.length), 7000);
+    return () => window.clearInterval(timer);
+  }, [page, heroPaused]);
+
+  useEffect(() => {
+    const onInstall = (event) => { event.preventDefault(); setInstallPrompt(event); setInstallStatus('Vyrobet can be installed on this device.'); };
+    const onInstalled = () => { setInstallPrompt(null); setInstallStatus('Vyrobet has been added to your home screen.'); setAppInstallDisabled(true); };
+    window.addEventListener('beforeinstallprompt', onInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => { window.removeEventListener('beforeinstallprompt', onInstall); window.removeEventListener('appinstalled', onInstalled); };
+  }, []);
+  const installApp = async () => {
+    if (!installPrompt) { setInstallStatus('Use your browser’s install option to add Vyrobet to your home screen.'); return; }
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      setInstallStatus(choice.outcome === 'accepted' ? 'Vyrobet is being installed.' : 'Installation was cancelled. You can try again from your browser menu.');
+    } catch (error) { console.error(error); setInstallStatus('The install prompt could not be opened. Try your browser’s install option.'); }
+    setInstallPrompt(null);
+    setAppInstallDisabled(true);
+  };
+  const goTo = (destination) => destination === 'join' ? setAuthModal('join') : openPage(destination);
+
+  const sportsCatalogCount = catalog.reduce((sum, sport) => sum + (sport.competitions || []).reduce((value, competition) => value + (Number(competition.matchCount) || 0), 0), 0);
+  const competitionOptions = currentSport?.competitions || [];
+  const virtualBettingOpen = picks.every((pick) => (
+    pick.category !== 'Virtuals'
+    || isVirtualBettingOpen(virtualSessions[pick.virtualKey]?.startedAt, virtualTick)
+  ));
+  const virtualRoundCountdown = (() => {
+    if (page !== 'vyro-league' || leagueCategory === 'srl' || !leagueMatches.length) return null;
+    const sessions = leagueMatches.map(({ match, index }) => {
+      const matchId = String(match.parent_match_id || match.game_id || `virtual-${index}`);
+      return virtualSessions[`${leagueCategory}:${virtualCycle}:${matchId}`];
+    });
+    if (sessions.some((session) => !session)) return null;
+    const kickoffAt = sessions[0].startedAt;
+    if (sessions.some((session) => session.startedAt !== kickoffAt)) return null;
+    return getVirtualKickoffCountdown(kickoffAt, virtualTick);
+  })();
+
+  useEffect(() => {
+    const body = document.body;
+    body.classList.toggle('mobile-sports-scroll', page === 'sports');
+    body.classList.toggle('mobile-live-scroll', page === 'live');
+    body.classList.toggle('has-mobile-slip', shouldShowSlip && picks.length > 0);
+    body.classList.toggle('sports-menu-open', mobileSidebar);
+    return () => body.classList.remove('mobile-sports-scroll', 'mobile-live-scroll', 'has-mobile-slip', 'sports-menu-open');
+  }, [page, picks.length, mobileSidebar, shouldShowSlip]);
+
+  return <>
+    <div className="notice"><span className="notice__dot" aria-hidden="true" /> Sportsbook betting · M-Pesa wallet <a href="#responsible-play">Play responsibly</a></div>
+    <header className="site-header">
+      <a className="brand" href="#" aria-label="Vyrobet home" onClick={(event) => { event.preventDefault(); openPage('sports'); }}><img className="brand__logo" src="/vyrobet-logo.png" alt="" /></a>
+      <nav className={`main-nav${navOpen ? ' is-open' : ''}`} aria-label="Main navigation">
+        <button className="main-nav__close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}>×</button>
+        {[['sports', 'Sports'], ['live', <>Live <span className="nav-live-count" aria-label={`${liveCount} live games`}>{liveCount}</span></>], ['casino', 'Casino'], ['vyro-league', 'Vyro League'], ['jackpots', 'Jackpots'], ['promotions', 'Promotions']].map(([key, label]) => <button key={key} className={`nav-link${page === key || (key === 'sports' && page === 'live') ? ' is-active' : ''}${key === 'promotions' ? ' nav-link--quiet' : ''}`} type="button" onClick={() => openPage(key)}>{label}</button>)}
+        {account.signedIn && <button className="nav-link" type="button" onClick={() => openPage('account')}>My account</button>}
+        {!account.signedIn && <><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('join')}>Join now</button></>}
+      </nav>
+      <div className="header-actions">
+        {account.signedIn && <button className="header-account-balance" type="button" aria-label="Open wallet actions" onClick={() => setWalletModal('actions')}><small>Balance</small><strong>{kes(balance)}</strong></button>}
+        {shouldShowSlip && <button className="button button--outline bet-slip-open" type="button" aria-label="Open bet slip" onClick={() => setSlipModal(true)}>Bet slip <span className="bet-slip-open__count">{picks.length}</span></button>}
+        {!account.signedIn ? <><button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button></> : <button className="button button--primary" type="button" onClick={() => openPage('account')}>My account</button>}
+      </div>
+      <button className="menu-toggle" type="button" aria-label={navOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={navOpen} onClick={() => setNavOpen((value) => !value)}>☰</button>
+    </header>
+
+    {page === 'sports' && <section className="hero" aria-label="Vyrobet highlights" aria-roledescription="carousel">
+      <article className={`hero__slide hero__slide--${heroContent[heroIndex].className} is-active`} aria-roledescription="slide" aria-label={`${heroIndex + 1} of 6: ${heroContent[heroIndex].kicker}`}>
+        <div className="hero__copy"><p className="eyebrow"><span className="eyebrow__line" />{heroContent[heroIndex].kicker}</p><h1>{heroContent[heroIndex].title}</h1><p className="hero__text">{heroContent[heroIndex].body}</p><div className="hero__actions">{heroContent[heroIndex].actions.map(([label, dest]) => <button key={label} className={`button button--${dest === heroContent[heroIndex].actions[0][1] ? 'primary' : 'glass'} button--large`} type="button" onClick={() => goTo(dest)}>{label}</button>)}</div>{heroContent[heroIndex].trust && <div className="hero__trust"><span>✦</span> {heroContent[heroIndex].trust}</div>}</div>
+        <div className="hero-art" aria-hidden="true"><div className="hero-art__orb" /><div className="hero-art__ring hero-art__ring--one" /><div className="hero-art__ring hero-art__ring--two" /><div className="hero-art__ball">V</div><div className="hero-art__label"><span className="live-dot" /> IT’S GAME TIME</div></div>
+      </article>
+      <div className="hero__controls" role="group" aria-label="Hero slider controls"><button className="hero__arrow" type="button" aria-label="Previous highlight" onClick={() => setHeroIndex((heroIndex + 5) % 6)}>‹</button><button className="hero__autoplay-toggle" type="button" aria-label={heroPaused ? 'Play slider' : 'Pause slider'} aria-pressed={heroPaused} hidden={window.matchMedia('(prefers-reduced-motion: reduce)').matches} onClick={() => setHeroPaused((value) => !value)}>{heroPaused ? '▶' : 'Ⅱ'}</button><div className="hero__dots" role="group" aria-label="Choose a highlight">{heroContent.map((item, index) => <button key={item.className} className="hero__dot" type="button" aria-label={`Show ${item.kicker}`} aria-current={index === heroIndex} onClick={() => setHeroIndex(index)} />)}</div><button className="hero__arrow" type="button" aria-label="Next highlight" onClick={() => setHeroIndex((heroIndex + 1) % 6)}>›</button></div>
+    </section>}
+
+    {page === 'promotions' && <section className="promotions-section" aria-labelledby="promotions-title">
+      <div className="promotions-heading">
+        <div><p className="eyebrow eyebrow--small">WHAT’S ON</p><h2 id="promotions-title">Promotions</h2></div>
+        <span className="promotions-featured-label">Featured offers</span>
+      </div>
+      <div className="promotions-grid">
+        {[
+          ['casino', '20 SPINS', 'Deposit KSh 99, get 20 spins', 'Reward crediting is not available yet.', 'Browse casino', 'casino'],
+          ['responsible', '10 SPINS', 'Download the app, unlock 10 spins', 'This offer is not available yet.', 'Get the app', 'app'],
+          ['sports', 'KSh 20', 'Register an account and get KSh 20', 'One-time sportsbook bonus credited after email confirmation. Use on qualifying accumulators with 5+ different fixtures and odds of 2.00+ on every selection. Bonus wins pay profit only; bonus and cash cannot be combined. See Terms & Conditions.', 'Join now', 'join'],
+        ].map(([style, label, title, copy, action, destination]) => (
+          <article className="promotion-card" key={style}>
+            <div className={`promotion-card__image promotion-card__image--${style}`}><span>{label}</span></div>
+            <div className="promotion-card__content">
+              <h3 className="promotion-card__title">{title}</h3>
+              <p className="promotion-card__description">{copy}</p>
+              <button className="button button--primary promotion-card__button" type="button" onClick={() => goTo(destination)}>{action}</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>}
+
+    {page === 'app' && <section className="app-install-section"><div className="app-install-card"><p className="eyebrow eyebrow--small">VYROBET APP</p><h2>Take Vyrobet with you</h2><p className="app-install-card__intro">Install Vyrobet on your phone for quick access from your home screen.</p>{installPrompt && <button className="button button--primary app-install-button" type="button" onClick={installApp} disabled={appInstallDisabled}>Install Vyrobet</button>}<p className="app-install-status" role="status" aria-live="polite">{installStatus}</p><div className="app-install-steps"><article><strong>Android</strong><p>In Chrome, open the browser menu and choose Install app or Add to Home screen.</p></article><article><strong>iPhone or iPad</strong><p>In Safari, tap Share, then choose Add to Home Screen.</p></article></div><p className="app-install-card__note">Vyrobet is a web app and requires an internet connection. No separate APK download is available.</p></div></section>}
+
+    {(page === 'sports' || page === 'live') && <section className="content-layout" aria-label="Sportsbook events">
+      <button className="sports-sidebar-backdrop" type="button" aria-label="Close sports menu" hidden={!mobileSidebar} onClick={() => setMobileSidebar(false)} />
+      <aside className={`sports-sidebar${mobileSidebar ? ' is-open' : ''}`} aria-label="Available sports" aria-hidden={mobileSidebar ? 'false' : undefined}>
+        <div className="sports-sidebar__heading"><div className="section-label">SPORTS</div><button className="sports-sidebar__close" type="button" aria-label="Close sports menu" onClick={() => setMobileSidebar(false)}>×</button></div>
+        <div className="sports-list" aria-label="Available sports">
+          <button type="button" className={`sport-item${!sportId ? ' is-selected' : ''}`} onClick={() => chooseSport('')}><span>◈</span><span>All sports</span><span className="sport-count">{sportsCatalogCount}</span></button>
+          {catalog.length ? catalog.map((sport) => <button type="button" key={sport.id} className={`sport-item${String(sportId) === String(sport.id) ? ' is-selected' : ''}`} onClick={() => chooseSport(sport.id)}><span>{SPORTS_ICONS[sport.id] || '◈'}</span><span>{sport.name}</span><span className="sport-count">{(sport.competitions || []).reduce((count, comp) => count + (Number(comp.matchCount) || 0), 0)}</span></button>) : <p className="sports-loading">Loading sports…</p>}
+        </div><div className="sidebar-card"><span className="sidebar-card__icon">♧</span><strong>Play your way</strong><p>Set limits and take breaks. Keep play fun.</p><a href="#responsible-play" onClick={(event) => { event.preventDefault(); setPolicyModal('responsible'); }}>Learn more <span aria-hidden="true">→</span></a></div>
+      </aside>
+      <div className="sports-main">
+        <div className="section-heading"><div className="section-heading__title-row"><button className="sports-menu-toggle" type="button" aria-controls="sports-sidebar" aria-expanded={mobileSidebar} onClick={() => setMobileSidebar(true)}><span aria-hidden="true">☰</span><span>Sports</span></button><div><p className="eyebrow eyebrow--small">FIXTURES & ODDS</p><div className="competition-heading"><h2>{selectedStatus === 'Live' ? `${currentSport?.name || 'All sports'} · Live fixtures` : currentSport?.name || 'All sports'}</h2><span className="fixture-count" hidden={!matches.length}>{matches.length} fixtures</span></div></div></div>
+          <div className="event-tools"><div className="event-filters" role="group" aria-label="Filter events"><button className={`filter-chip${selectedStatus === 'All' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('All')}>All</button><button className={`filter-chip${selectedStatus === 'Live' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Live')}><span className="live-dot" /> Live <span className="filter-count">{liveCount}</span></button><button className={`filter-chip${selectedStatus === 'Upcoming' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Upcoming')}>Upcoming</button></div>
+            {page === 'live' && <div className="live-sport-filters" role="group" aria-label="Filter live games by sport"><button type="button" className={`live-sport-filter${!sportId ? ' is-active' : ''}`} aria-pressed={!sportId} onClick={() => chooseSport('')}>All</button>{catalog.map((sport) => <button key={sport.id} type="button" className={`live-sport-filter${String(sportId) === String(sport.id) ? ' is-active' : ''}`} aria-pressed={String(sportId) === String(sport.id)} onClick={() => chooseSport(sport.id)}>{sport.name}</button>)}</div>}
+            <div className="feed-controls feed-controls--league"><label htmlFor="competition-select">League</label><select id="competition-select" value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} disabled={!currentSport || !competitionOptions.length}><option value="all">{currentSport ? `All ${currentSport.name} leagues (${competitionOptions.length})` : 'Choose a sport first'}</option>{competitionOptions.map((competition) => <option value={competition.id} key={competition.id}>{competition.name}{competition.country ? ` · ${competition.country}` : ''} ({competition.matchCount})</option>)}</select></div>
+            <div className="feed-controls feed-controls--date"><label htmlFor="event-day">Day</label><input id="event-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} /><button className="refresh-button" type="button" disabled={eventsLoading} onClick={() => setCatalogReload((value) => value + 1)}>Reload</button></div>
+          </div>
+        </div>
+        {page === 'live' && <div className="live-results-shortcut-row"><button className="live-results-shortcut" type="button" aria-controls="live-results" onClick={() => { setResultsModal(true); setResultDate((value) => value || providerDay()); }}>{'Full-time results'}<span className="live-results-shortcut__count">{sportsBookResults.length}</span><span aria-hidden="true">↓</span></button></div>}
+        <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>
+        <div className="event-list" aria-busy={eventsLoading} onScroll={loadMoreFixtures}>{eventsLoading ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>) : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} />)}</div>
+        <p className="preview-disclaimer">Place sportsbook bets using your account balance. Supported markets are settled automatically when final results are available.</p>
+      </div>
+      <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} />
+    </section>}
+
+    {page === 'casino' && <section className="casino-section"><div className="casino-banner"><div><p className="eyebrow eyebrow--small">YOUR NEXT FAVORITE GAME</p><h2>Casino games</h2><p>Browse active titles from the provider. Games with a provider preview link open in a new tab; other titles need a provider launch session.</p></div><div className="casino-banner__chips" aria-hidden="true">♠　♦　♣　♥</div></div>
+      <div className="category-strip" role="group" aria-label="Casino game categories">{[['all', 'All games'], ['casino', 'Casino'], ['slots', 'Slots'], ['crash', 'Crash'], ['virtual', 'Virtual'], ['featured', 'Featured']].map(([key, label]) => <button key={key} type="button" className={`category-option${casinoCategory === key ? ' is-active' : ''}`} aria-pressed={casinoCategory === key} onClick={() => setCasinoCategory(key)}>{label}</button>)}</div>
+      <div className="casino-toolbar"><div><p className="eyebrow eyebrow--small">CASINO API INTEGRATION</p><h2>Game library</h2></div><span className="casino-api-status"><span className="casino-api-status__dot" />{casinoApiStatus}</span></div>
+      <div className="casino-integration-grid"><section className="casino-library-panel"><div className="casino-panel-heading"><div><p className="eyebrow eyebrow--small">PROVIDER CATALOGUE</p><h3>Games from your API</h3></div><span className="casino-panel-count">{casinoLoading ? 'Loading…' : `${filteredCasinoGames.length} games`}</span></div><p className="casino-integration-copy" role="status" aria-live="polite">{casinoStatus}</p>{casinoError && <button className="button button--outline casino-retry-button" type="button" onClick={() => loadCasino(true)}>Retry catalogue</button>}
+        <div className="casino-game-grid" aria-label="Active casino game catalogue" aria-live="polite">{casinoLoading ? Array.from({ length: 6 }, (_, index) => <div className="casino-game-skeleton" key={index} />) : filteredCasinoGames.length ? filteredCasinoGames.map((game, index) => {
+          const title = String(game.title || 'Casino game');
+          let preview = '';
+          try { const url = new URL(game.demoUrl, 'https://api.pushvault.shop'); if (url.protocol === 'https:') preview = url.href; } catch { /* invalid provider link */ }
+          let image = '';
+          try { const url = new URL(game.thumbnail, 'https://api.pushvault.shop'); if (url.protocol === 'https:') image = url.href; } catch { /* invalid image link */ }
+          return <article className="casino-game-card" key={game.id || `${title}-${index}`}>{image ? <img className="casino-game-card__image" src={image} alt={`${title} game artwork`} loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <div className="casino-game-card__art">{title.slice(0, 1)}</div>}<div className="casino-game-card__details"><small className="casino-game-card__provider">{game.provider || 'Provider'}</small><h4>{title}</h4><span className="casino-game-card__category">{String(game.category || 'casino').replace(/[-_]/g, ' ')}</span>{(game.isNew) && <span className="casino-game-card__badge">New</span>}{preview ? <a className="casino-game-action" href={preview} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title} preview in a new tab`}>Play preview ↗</a> : <button className="casino-game-action casino-game-action--disabled" type="button" disabled title="This title requires the provider game-launch API.">Launch unavailable</button>}</div></article>;
+        }) : <p className="casino-games-empty">No games match this category.</p>}</div>
+      </section><section className="casino-launch-panel"><div className="casino-panel-heading"><div><p className="eyebrow eyebrow--small">PROVIDER EMBED</p><h3>Game access</h3></div><span className="casino-launch-indicator">{casinoGames.filter((game) => game.demoUrl).length} preview links available</span></div><div className="casino-game-frame"><div className="casino-game-frame__empty"><span className="casino-game-frame__icon">✦</span><strong>Choose a game to play</strong><p>Provider preview links open on the provider’s site. Other games need the provider’s launch API.</p></div></div><p className="casino-integration-note">Only provider preview links are available; no real-money sessions are connected.</p></section></div><p className="preview-disclaimer">Catalogue information is supplied by the provider. Preview links open externally. No real-money play or provider wallet is connected.</p>
+    </section>}
+
+    {page === 'vyro-league' && <section className="collection-section vyro-league-layout"><div className="collection-banner collection-banner--league"><div><p className="eyebrow eyebrow--small">VYRO LEAGUE</p><h2>Choose your league</h2><p>Browse competitions in the Vyro League hub.</p></div></div><div className="vyro-league-controls"><div className="category-strip" role="group" aria-label="Vyro League competitions">{[['srl', 'SRL Games'], ['english', 'English League'], ['spanish', 'Spanish League'], ['kenyan', 'Kenyan League'], ['italian', 'Italian League'], ['champions', 'Champions League']].map(([key, label]) => <button key={key} type="button" className={`category-option${leagueCategory === key ? ' is-active' : ''}`} aria-pressed={leagueCategory === key} onClick={() => loadLeague(key)}>{label}</button>)}</div><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" aria-label="Open My Virtual bets" onClick={() => setVirtualBetsModal(true)}><span>My Virtual bets</span><span>{virtualBets.length}</span></button></div>
+      <section className="collection-panel"><div className="vyro-feed-heading"><div><p className="eyebrow eyebrow--small">FIXTURE FEED</p><h3>{leagueLabel}</h3></div><span className="vyro-feed-label">{leagueFeedLabel}</span></div>{virtualRoundCountdown !== null
+        ? <div className="vyro-round-countdown" role="timer" aria-live="polite" aria-label={`Matches start in ${virtualRoundCountdown} seconds`}><span className="vyro-round-countdown__label">MATCHES START IN</span><strong className="vyro-round-countdown__value">{virtualRoundCountdown}</strong><span className="vyro-round-countdown__note">Fixtures start together</span></div>
+        : <div className="vyro-league-feed">{leagueMatches.map(({ match, index, virtual }) => {
+        const category = leagueCategory;
+        const key = virtual ? `${category}:${virtualCycle}:${String(match.parent_match_id || match.game_id || `virtual-${index}`)}` : '';
+        const state = key ? virtualStateFor(key) : null;
+        const feedMatch = virtual ? { ...match, sport_id: match.sport_id || 'soccer', sport_name: match.sport_name || leagueLabel } : match;
+        return <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={feedMatch} index={index} sport={{ id: 'all', name: leagueLabel }} picks={picks} onPick={choosePick} virtual={virtual} virtualKey={key} virtualState={state} category={virtual ? 'Virtuals' : 'SRL'} />;
+      })}</div>}{leagueMatches.length > 0 && leagueStatus && <p className="feed-status" role="status">{leagueStatus}</p>}{!leagueMatches.length && <div className="vyro-feed-empty"><strong>{leagueStatus || 'No fixtures added yet'}</strong><p>{leagueCategory === 'srl' ? 'Upcoming simulated reality league games and odds are loaded from the sports feed.' : 'No upcoming fixtures are available for this league.'}</p></div>}</section>
+      <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} className="bet-slip--league" bettingOpen={virtualBettingOpen} />
+      <section className="vyro-results">
+        <div className="vyro-results__heading">
+          <div><p className="eyebrow eyebrow--small">MATCH HISTORY</p><h3>Latest 5 rounds</h3></div>
+          <span className="vyro-feed-label">{leagueCategory === 'srl' ? 'Provider-confirmed SRL results' : 'Virtual match outcomes'}</span>
+        </div>
+        <div className="vyro-results__list">
+          {leagueCategory === 'srl'
+            ? leagueResultsLoading
+              ? <p className="vyro-results__empty">{leagueResultsStatus}</p>
+              : leagueResults.length
+                ? leagueResults.map((round) => (
+                  <details className="vyro-result-round" key={round.key}>
+                    <summary className="vyro-result-round__summary">
+                      <div className="vyro-result-round__title">
+                        <strong>{round.competitionName}</strong>
+                        <span>Round · {round.matches.length} completed match{round.matches.length === 1 ? '' : 'es'}</span>
+                      </div>
+                      <span className="vyro-result-round__date">{formatRoundTime(round.startTime)}</span>
+                      <span className="vyro-result-round__expand" aria-hidden="true" />
+                    </summary>
+                    <div className="vyro-result-round__results">
+                      {round.matches.map((result) => (
+                        <div className="vyro-result-row" key={`srl:${result.matchId}`}>
+                          <div className="vyro-result-row__teams"><strong>{result.fixtureName}</strong><span>Final result</span></div>
+                          <strong className="vyro-result-row__score">{result.score}</strong>
+                          <span className="vyro-result-row__status">{result.statusLabel === 'AP' ? 'After penalties' : 'Finished'}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                ))
+                : <p className="vyro-results__empty">{leagueResultsStatus || 'Previous SRL results are not available.'}</p>
+            : virtualLeagueRounds.length
+              ? virtualLeagueRounds.map((round) => (
+                <details className="vyro-result-round" key={`virtual:${round.key}`}>
+                  <summary className="vyro-result-round__summary">
+                    <div className="vyro-result-round__title">
+                      <strong>Round {round.cycle + 1}</strong>
+                      <span>{round.sessions.length} completed match{round.sessions.length === 1 ? '' : 'es'}</span>
+                    </div>
+                    <span className="vyro-result-round__date">{formatRoundTime(round.completedAt)}</span>
+                    <span className="vyro-result-round__expand" aria-hidden="true" />
+                  </summary>
+                  <div className="vyro-result-round__results">
+                    {[...round.sessions].sort((left, right) => left.startedAt - right.startedAt).map((session) => {
+                      const wonBet = account.bets.find((bet) => (
+                        bet.category === 'Virtuals'
+                        && Array.isArray(bet.virtual_match_keys)
+                        && bet.virtual_match_keys.includes(session.key)
+                      ));
+                      const status = wonBet?.status || 'Final';
+                      return <div className="vyro-result-row" key={session.key}>
+                        <div className="vyro-result-row__teams"><strong>{session.homeTeam} vs {session.awayTeam}</strong><span>Final outcome · {session.finalOutcome}</span></div>
+                        <strong className="vyro-result-row__score">{session.finalHome} : {session.finalAway}</strong>
+                        <span className={`vyro-result-row__status${status === 'Won' ? ' is-won' : status === 'Lost' ? ' is-lost' : ''}`}>{status}</span>
+                      </div>;
+                    })}
+                  </div>
+                </details>
+              ))
+              : <p className="vyro-results__empty">Completed virtual matches will appear here.</p>}
+        </div>
+      </section>
+      <p className="preview-disclaimer">{leagueCategory === 'srl' ? 'SRL bets use your available account balance and settle automatically when provider-confirmed final results are available.' : 'The selected league queue auto-fills to at least five unique fixtures when available. All matches have a 30-second pre-match betting window, start together, and run for 50 seconds. Fixture cards hide for the final 10-second countdown; betting closes at kickoff. Auto mode rotates the queue 10 seconds after the round finishes.'}</p>
+    </section>}
+
+    {page === 'jackpots' && <section className="collection-section"><div className="collection-banner collection-banner--jackpot"><div><p className="eyebrow eyebrow--small">VYROBET JACKPOTS</p><h2>Jackpots</h2><p>Choose a jackpot period to view its details.</p></div></div><div className="jackpot-period-menu" role="group" aria-label="Jackpot periods"><button className={`category-option${jackpotType === 'weekly' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'weekly'} onClick={() => setJackpotType('weekly')}>Weekly Jackpot</button><button className={`category-option${jackpotType === 'daily' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'daily'} onClick={() => setJackpotType('daily')}>Daily Jackpot</button><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" onClick={() => setJackpotBetsModal(true)}><span>My bets</span><span>{jackpotBets.length}</span></button></div>
+      <section className="collection-panel"><h3>{jackpotType === 'daily' ? 'Daily Jackpot' : 'Weekly Jackpot'}</h3><div className="jackpot-details"><dl className="jackpot-metrics"><div className="jackpot-metric"><dt>Jackpot amount</dt><dd>{kes(jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000))}</dd></div><div className="jackpot-metric"><dt>Games</dt><dd>{jackpotGames.length}<small>Selected by admin</small></dd></div><div className="jackpot-metric"><dt>Bonus starts at</dt><dd>{jackpotConfig.bonus || (jackpotType === 'daily' ? 10 : 15)} / {jackpotGames.length}<small>Correct predictions</small></dd></div><div className="jackpot-metric"><dt>Stake per entry</dt><dd>{kes(jackpotConfig.stake || (jackpotType === 'daily' ? 20 : 49))}</dd></div></dl><p className="jackpot-admin-note">The {jackpotGames.length || (jackpotType === 'daily' ? 13 : 17)} games for each {jackpotType === 'daily' ? 'Daily' : 'Weekly'} Jackpot round are selected by admin.</p>
+        <div className="jackpot-panels"><section className="jackpot-countdown"><p className="eyebrow eyebrow--small">COUNTDOWN</p><h4>Time until first game</h4>{(() => { const first = jackpotConfig.time || jackpotGames[0]?.time || jackpotGames[0]?.fixture?.start_time; const date = first ? new Date(String(first).replace(' ', 'T')).getTime() : 0; const remaining = date - countdownNow; return <><strong className="jackpot-countdown-value" role="timer">{!first ? '--d --:--:--' : !Number.isFinite(date) ? 'Unavailable' : remaining <= 0 ? 'Started' : `${Math.floor(remaining / 86400000)}d ${String(Math.floor(remaining % 86400000 / 3600000)).padStart(2, '0')}:${String(Math.floor(remaining % 3600000 / 60000)).padStart(2, '0')}:${String(Math.floor(remaining % 60000 / 1000)).padStart(2, '0')}`}</strong><p className="jackpot-countdown-hint">{!first ? 'Waiting for the first admin-selected game start time.' : remaining <= 0 ? 'The first admin-selected game has started.' : 'Counting down to the first admin-selected game.'}</p></>; })()}</section>
+          <section className="jackpot-results"><p className="eyebrow eyebrow--small">RESULTS</p><h4>Winning combination</h4><div className={`jackpot-results-placeholder${matchedCount === jackpotGames.length && jackpotGames.length ? ' is-settled' : ''}`} aria-live="polite">{!jackpotGames.length ? 'Winning combination results will appear here when published.' : <><strong className={`jackpot-results__status${matchedCount < jackpotGames.length ? ' is-pending' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? ' is-won' : ' is-lost'}`}>{matchedCount < jackpotGames.length ? `Waiting for final results · ${matchedCount}/${jackpotGames.length}` : !Object.keys(jackpotPredictions[jackpotType]).length ? 'Winning combination complete · No entry submitted' : jackpotCorrect === jackpotGames.length ? 'Jackpot entry won' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? 'Bonus qualification reached' : 'Jackpot entry lost'}</strong><div className="jackpot-results__combination">{jackpotOutcomes.map((outcome, index) => <span className="jackpot-results__outcome" key={index} aria-label={outcome ? `Game ${index + 1}: ${outcome}` : `Game ${index + 1}: result pending`}>{outcome || '?'}</span>)}</div><span className="jackpot-results__summary">{matchedCount < jackpotGames.length ? 'The winning combination updates as sportsbook fixtures finish.' : `${jackpotCorrect}/${jackpotGames.length} predictions match final results.`}</span></>}</div></section></div>
+        <div className="jackpot-admin-games">{jackpotGames.length ? jackpotGames.map((game, index) => {
+          const fixture = game.fixture || {};
+          const market = (fixture.markets || []).find((item) => /1\s*x\s*2|match\s*odds/i.test(String(item.odd_type || '')));
+          const odds = Object.fromEntries((market?.outcomes || []).map((outcome) => [outcome.outcome_key, Number(outcome.odd_value)]));
+          const home = fixture.home_team || 'Home'; const away = fixture.away_team || 'Away';
+          return <div className="jackpot-game-row" key={fixture.parent_match_id || fixture.game_id || index}><span className="jackpot-game-row__number">{index + 1}</span><div className="jackpot-game-row__details"><strong>{game.teams || `${home} vs ${away}`}</strong><span>{formatStartTime(game.time || fixture.start_time)}</span></div><div className="jackpot-picks">{['1', 'X', '2'].map((outcome) => <button className="jackpot-pick" key={outcome} type="button" disabled={jackpotClosed} aria-pressed={jackpotPredictions[jackpotType][index] === outcome} aria-label={`${outcome === '1' ? home : outcome === '2' ? away : 'Draw'}, outcome ${outcome}${odds[outcome] ? `, odds ${odds[outcome].toFixed(2)}` : ''}`} onClick={() => savePrediction(jackpotType, index, outcome)}><span>{outcome}</span><small>{outcome === '1' ? home : outcome === '2' ? away : 'Draw'}</small><strong>{odds[outcome] ? odds[outcome].toFixed(2) : '--'}</strong></button>)}</div></div>;
+        }) : <p className="jackpot-empty-state">No jackpot games have been published yet. Prediction controls will be available when the round is ready.</p>}</div>
+        <div className="jackpot-entry"><span>{jackpotClosed ? 'Betting closed — games have started' : jackpotGames.length ? `${Object.keys(jackpotPredictions[jackpotType]).length} / ${jackpotGames.length} predictions selected` : 'Waiting for jackpot games'}</span><div className="jackpot-entry__actions"><button className="button button--outline" type="button" disabled={!jackpotGames.length || jackpotClosed || jackpotBusy === jackpotType} onClick={() => setJackpotAction(jackpotType, 'auto')}>Auto select</button><button className="button button--outline" type="button" disabled={!Object.keys(jackpotPredictions[jackpotType]).length || jackpotBusy === jackpotType} onClick={() => setJackpotAction(jackpotType, 'clear')}>Clear</button><button className="button button--primary" type="button" disabled={!jackpotGames.length || jackpotClosed || Object.keys(jackpotPredictions[jackpotType]).length !== jackpotGames.length || jackpotBusy === jackpotType} onClick={() => submitJackpot(jackpotType)}>Submit predictions</button></div></div>
+      </div></section><p className="preview-disclaimer">Jackpot terms are for preview purposes. Countdown and results await game schedule and result data; no live jackpot entry or payout is available.</p></section>}
+
+    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} />}
+
+    <footer id="responsible-play" className="site-footer">
+      <div className="footer-main">
+        <div className="footer-brand">
+          <a className="brand" href="#" aria-label="Vyrobet home" onClick={(event) => { event.preventDefault(); openPage('sports'); }}>
+            <img className="brand__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
+          </a>
+          <p>Sportsbook, casino, and M-Pesa wallet in one place.</p>
+          <span className="footer-age-badge">18+ only</span>
+        </div>
+        <nav className="footer-links" aria-label="Explore">
+          <strong>Explore</strong>
+          {[
+            ['sports', 'Sports'], ['live', 'Live games'], ['casino', 'Casino'],
+            ['promotions', 'Promotions'], ['vyro-league', 'Vyro League'],
+            ['jackpots', 'Jackpots'], ['account', 'My account'],
+          ].map(([dest, label]) => <button key={dest} type="button" onClick={() => openPage(dest)}>{label}</button>)}
+        </nav>
+        <nav className="footer-links footer-policies" aria-label="Information">
+          <strong>Information</strong>
+          {[
+            ['terms', 'Terms & Conditions'], ['privacy', 'Privacy Policy'],
+            ['cookies', 'Cookie Policy'], ['responsible', 'Responsible Play'],
+          ].map(([key, label]) => <button key={key} type="button" onClick={() => setPolicyModal(key)}>{label}</button>)}
+        </nav>
+        <div className="footer-links footer-support">
+          <strong>Customer support</strong>
+          <a href="tel:+254112800325">0112-800-325</a>
+          <a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a>
+          <button type="button" onClick={() => setPolicyModal('customer-care')}>Contact options</button>
+        </div>
+      </div>
+      <aside className="footer-responsible">
+        <span className="footer-responsible__icon" aria-hidden="true">18+</span>
+        <div>
+          <strong>Play responsibly</strong>
+          <p>Adults only. Keep play in balance, set a personal limit, and take breaks.</p>
+        </div>
+      </aside>
+      <div className="footer-bottom">
+        <span>© {new Date().getFullYear()} Vyrobet. All rights reserved.</span>
+        <span>18+ only. Please play responsibly.</span>
+      </div>
+    </footer>
+
+    <nav className="mobile-bottom-nav" aria-label="Mobile navigation">{[['sports','⚽','Sports'],['casino','♠','Casino'],['wallet','+','Wallet'],['jackpots','★','Jackpots'],['vyro-league','V','League']].map(([key,icon,label]) => <button key={key} type="button" className={`mobile-bottom-nav__item${mobileMenuPage === key ? ' is-active' : ''}${key === 'wallet' ? ' mobile-bottom-nav__item--wallet' : ''}`} aria-label={key === 'wallet' ? 'Open wallet actions' : label} onClick={() => key === 'wallet' ? (account.signedIn ? setWalletModal('actions') : setAuthModal('signin')) : openPage(key)}><span className="mobile-bottom-nav__icon">{icon}</span><span>{label}</span></button>)}</nav>
+    {shouldShowSlip && picks.length > 0 && <button className="mobile-slip-bar" type="button" aria-controls="bet-slip-modal" aria-haspopup="dialog" onClick={() => setSlipModal(true)}><span className="mobile-slip-bar__details"><strong>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong><span>{useRegistrationBonus ? 'Potential winnings' : 'Potential return'} {kes(Number(stake) * (useRegistrationBonus ? Math.max(0, picks.reduce((value, pick) => value * Number(pick.odds || 1), 1) - 1) : picks.reduce((value, pick) => value * Number(pick.odds || 1), 1)))}</span></span><span className="mobile-slip-bar__action">View bet slip →</span></button>}
+
+    <Dialog open={slipModal} onClose={() => setSlipModal(false)} className={`bet-slip-modal${page === 'vyro-league' ? ' bet-slip-modal--league' : ''}`} labelledBy="bet-slip-modal-title"><div className="bet-slip-modal__panel"><div className="bet-slip-modal__top"><div><p className="eyebrow eyebrow--small">{page === 'vyro-league' ? 'VYRO LEAGUE / SRL PICKS' : 'YOUR PICKS'}</p><h2 id="bet-slip-modal-title">{page === 'vyro-league' ? 'League bet slip' : 'Bet slip'}</h2><span className="bet-slip-modal__count">{picks.length} {picks.length === 1 ? 'pick' : 'picks'}</span></div><div className="bet-slip-modal__balance"><span>Available balance</span><strong>{kes(balance)}</strong><small>Registration bonus: {kes(bonusBalance)}</small></div><button className="bet-slip-modal__close" type="button" aria-label="Close bet slip" onClick={() => setSlipModal(false)}>×</button></div><BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} /></div></Dialog>
+
+    <Dialog open={resultsModal} onClose={() => setResultsModal(false)} className="live-results-modal" labelledBy="live-results-title"><div className="live-results-modal__panel"><section className="live-results"><div className="live-results__heading"><div><p className="eyebrow eyebrow--small">CONFIRMED FINAL SCORES</p><h3 id="live-results-title">Full-time results</h3></div><div className="live-results__heading-actions"><span className="live-results__count">{liveResults.length || sportsBookResults.length} results</span><button className="live-results-modal__close" type="button" aria-label="Close full-time results" onClick={() => setResultsModal(false)}>×</button></div></div><div className="live-results__controls"><label htmlFor="live-results-day">Results date</label><input id="live-results-day" type="date" value={resultDate} onChange={(event) => setResultDate(event.target.value)} /><button className="live-results__refresh" type="button" disabled={resultLoading} onClick={loadResults}>{resultLoading ? 'Loading…' : 'Load results'}</button></div><p className="live-results__status" role="status" aria-live="polite">{resultStatus}</p><div className="live-results__list" aria-live="polite">{(liveResults.length ? liveResults : sportsBookResults).slice((liveResultPage - 1) * PAGE_SIZE, liveResultPage * PAGE_SIZE).map((result, index) => <article className="live-result" key={`${result.matchId}-${index}`}><div className="live-result__fixture"><strong className="live-result__teams">{result.fixtureName || `${result.homeTeam} vs ${result.awayTeam}`}</strong><span className="live-result__meta">{[result.sportName, result.competitionName, result.startTime].filter(Boolean).join(' · ')}</span></div><strong className="live-result__score">{result.score || 'Score unavailable'}</strong><span className={`live-result__status${result.statusLabel === 'AP' ? ' is-after-penalties' : ''}`}>{result.statusLabel || 'FT'}</span></article>)}{!(liveResults.length || sportsBookResults.length) && <p className="live-results__empty">Choose a date and load provider-confirmed full-time results.</p>}</div><Pagination page={liveResultPage} count={(liveResults.length || sportsBookResults.length)} onChange={setLiveResultPage} label="Full-time result pages" /></section></div></Dialog>
+
+    <Dialog open={policyModal !== ''} onClose={() => setPolicyModal('')} className="policy-modal" labelledBy="policy-modal-title"><div className="policy-modal__panel"><button className="policy-modal__close" type="button" aria-label="Close policy" onClick={() => setPolicyModal('')}>×</button><p className="eyebrow eyebrow--small">{POLICIES[policyModal]?.[1] || 'POLICY'}</p><h2 id="policy-modal-title">{POLICIES[policyModal]?.[0] || 'Policy'}</h2><div className="policy-modal__body">{(POLICIES[policyModal]?.[2] || []).map(([title, copy]) => <section className="policy-modal__section" key={title}><h3>{title}</h3><p>{copy}</p>{title === 'Contact Vyrobet' && <div className="policy-modal__links"><a href="tel:+254112800325">0112-800-325</a><a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a></div>}</section>)}</div></div></Dialog>
+
+    <Dialog open={walletModal === 'actions'} onClose={() => setWalletModal('')} className="wallet-modal" labelledBy="wallet-actions-title"><div className="wallet-modal__panel"><button className="wallet-modal__close" type="button" aria-label="Close wallet actions" onClick={() => setWalletModal('')}>×</button><p className="eyebrow eyebrow--small">WALLET</p><h2 id="wallet-actions-title">Wallet</h2><p className="wallet-modal__intro">Available balance</p><strong className="wallet-modal__balance">{kes(balance)}</strong><div className="wallet-modal__actions"><button className="button button--primary" type="button" onClick={() => setWalletModal('deposit')}>Deposit</button><button className="button button--outline" type="button" onClick={() => setWalletModal('withdraw')}>Withdraw</button></div></div></Dialog>
+    <Dialog open={walletModal === 'deposit'} onClose={() => setWalletModal('')} className="wallet-modal" labelledBy="deposit-modal-title">
+      <div className="wallet-modal__panel">
+        <button className="wallet-modal__close" type="button" aria-label="Close deposit" onClick={() => setWalletModal('')}>×</button>
+        <p className="eyebrow eyebrow--small">M-PESA DEPOSIT</p>
+        <h2 id="deposit-modal-title">Deposit</h2>
+        <p className="wallet-modal__intro">Choose online STK Push or deposit offline through M-Pesa Paybill.</p>
+        <div className="wallet-registered-phone"><span>Registered number</span><strong>{normalizePhone(account.phone) || 'Update your number in My account → Profile'}</strong></div>
+        <form className="account-form wallet-form" onSubmit={(event) => submitWallet(event, 'Deposit')}>
+          <label htmlFor="deposit-amount">Amount (KSh)</label><input id="deposit-amount" name="amount" type="number" min="1" step="1" required placeholder="1000" />
+          <label htmlFor="deposit-method">Payment method</label><select id="deposit-method" name="method"><option>M-Pesa Paybill</option></select>
+          <button className="button button--primary" type="submit" disabled={transactionBusy}>{transactionBusy ? 'Sending STK Push…' : 'Send STK Push'}</button>
+          <p className={`wallet-modal__status${walletStatus.Deposit ? /failed|unable|error/i.test(walletStatus.Deposit) ? ' is-error' : /congratulations|credited/i.test(walletStatus.Deposit) ? ' is-success' : '' : ''}`} role="status" aria-live="polite">{walletStatus.Deposit}</p>
+          {depositCountdown !== null && <p className="wallet-modal__countdown" role="timer" aria-live="off">Time to enter your M-Pesa PIN: {formatCountdown(depositCountdown)}</p>}
+        </form>
+        <div className="wallet-modal__help">
+          <div><strong>Deposit not reflected?</strong><span>Report an M-Pesa receipt for manual review.</span></div>
+          <button className="button button--outline" type="button" onClick={() => setWalletModal('deposit-reconciliation')}>Report deposit</button>
+        </div>
+        <div className="paybill-instructions"><strong>Offline M-Pesa deposit</strong><p>Go to M-Pesa → Lipa na M-Pesa → Paybill.</p><dl><div><dt>Paybill number</dt><dd>4123159</dd></div><div><dt>Account number</dt><dd>{normalizePhone(account.phone) || 'Registered phone'}</dd></div></dl><p>Enter the deposit amount and confirm. Your registered phone number is the account number.</p></div>
+      </div>
+    </Dialog>
+    <Dialog open={walletModal === 'deposit-reconciliation'} onClose={() => setWalletModal('')} className="wallet-modal deposit-claim-modal" labelledBy="deposit-claim-modal-title">
+      <div className="wallet-modal__panel">
+        <button className="wallet-modal__close" type="button" aria-label="Close receipt report" onClick={() => setWalletModal('')}>×</button>
+        <p className="eyebrow eyebrow--small">DEPOSIT SUPPORT</p>
+        <h2 id="deposit-claim-modal-title">Report a missing deposit</h2>
+        <p className="wallet-modal__intro">Enter the M-Pesa receipt details. Admin will verify the transaction before crediting your account. Never share your M-Pesa PIN.</p>
+        <form className="account-form wallet-form" onSubmit={submitDepositClaim}>
+          <label htmlFor="deposit-claim-request">Related deposit request</label>
+          <select id="deposit-claim-request" name="transactionId" value={depositTransactionId} onChange={(event) => setDepositTransactionId(event.target.value)}>
+            <option value="">Offline deposit or request not listed</option>
+            {unresolvedDepositRequests.map((item) => <option key={item.id} value={item.id}>{kes(item.amount)} · {item.date} · {item.status}</option>)}
+          </select>
+          {selectedDepositRequest
+            ? <p className="deposit-reconciliation__linked">Reporting request #{selectedDepositRequest.id} for {kes(selectedDepositRequest.amount)}.</p>
+            : <><label htmlFor="deposit-claim-amount">Amount in M-Pesa receipt (KSh)</label><input id="deposit-claim-amount" name="amount" type="number" min="0.01" step="0.01" required placeholder="1000" /></>}
+          <label htmlFor="deposit-claim-code">M-Pesa transaction code</label>
+          <input id="deposit-claim-code" name="receiptCode" type="text" inputMode="text" autoCapitalize="characters" autoComplete="off" maxLength="20" pattern="[A-Za-z0-9]{6,20}" required placeholder="e.g. QK12AB34CD" />
+          <button className="button button--primary" type="submit" disabled={depositClaimBusy}>{depositClaimBusy ? 'Submitting…' : 'Send receipt to admin'}</button>
+          <p className="wallet-modal__status" role="status" aria-live="polite">{depositClaimStatus}</p>
+        </form>
+        {depositClaims.length > 0 && <div className="deposit-reconciliation__history" aria-label="Your deposit reports">
+          <strong>Your recent reports</strong>
+          {depositClaims.slice(0, 5).map((claim) => <p key={claim.id}>
+            <span>{claim.receipt_code} · {kes(claim.amount)}</span>
+            <b className={`deposit-reconciliation__status is-${claim.status === 'Credited' ? 'credited' : claim.status === 'Rejected' ? 'rejected' : 'pending'}`}>{claim.status}{claim.verified_amount != null ? ` · ${kes(claim.verified_amount)} credited` : ''}</b>
+            {claim.admin_note && <small>{claim.admin_note}</small>}
+          </p>)}
+        </div>}
+      </div>
+    </Dialog>
+    <Dialog open={walletModal === 'withdraw'} onClose={() => setWalletModal('')} className="wallet-modal" labelledBy="withdraw-modal-title">
+      <div className="wallet-modal__panel">
+        <button className="wallet-modal__close" type="button" aria-label="Close withdrawal" onClick={() => setWalletModal('')}>×</button>
+        <p className="eyebrow eyebrow--small">M-PESA WITHDRAWAL</p>
+        <h2 id="withdraw-modal-title">Withdraw</h2>
+        <p className="wallet-modal__intro">The registered mobile number will be used for this test withdrawal request. No payment is sent.</p>
+        <div className="wallet-registered-phone"><span>Registered number</span><strong>{normalizePhone(account.phone) || 'Update your number in My account → Profile'}</strong></div>
+        <div className="withdrawal-availability">
+          <div className="withdrawal-availability__top"><span>Available to withdraw</span><strong>{kes(withdrawAvailability.available)}</strong></div>
+          <small>{kes(withdrawAvailability.dailyRemaining)} remains for today</small>
+        </div>
+        <form className="account-form wallet-form" onSubmit={(event) => submitWallet(event, 'Withdrawal')}>
+          <label htmlFor="withdraw-amount">Amount (KSh)</label>
+          <input id="withdraw-amount" name="amount" type="number" min="100" max="50000" step="1" required placeholder={withdrawAvailability.available >= 100 ? '500' : 'Unavailable'} />
+          <p className="account-form__note">Withdraw winnings from KSh 100–50,000 per request. The daily withdrawal limit is KSh 50,000.</p>
+          <label htmlFor="withdraw-method">Withdrawal method</label>
+          <select id="withdraw-method" name="method"><option>M-Pesa B2C</option></select>
+          <button className="button button--primary" type="submit" disabled={transactionBusy || withdrawAvailability.available < 100}>{transactionBusy ? 'Submitting…' : 'Request withdrawal'}</button>
+          <p className={`wallet-modal__status${walletStatus.Withdrawal ? ' is-error' : ''}`} role="status" aria-live="polite">{walletStatus.Withdrawal}</p>
+        </form>
+      </div>
+    </Dialog>
+
+    <Dialog open={authModal === 'signin'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="sign-in-title">
+      <div className="auth-modal__panel">
+        <button className="auth-modal__close" type="button" aria-label="Close sign in" onClick={() => setAuthModal('')}>×</button>
+        <p className="eyebrow eyebrow--small">WELCOME BACK</p>
+        <h2 id="sign-in-title">Sign in</h2>
+        <p className="auth-modal__intro">Sign in to manage your wallet and bets.</p>
+        <form className="auth-form" onSubmit={handleSignIn}>
+          <label htmlFor="sign-in-email">Email address</label>
+          <input id="sign-in-email" name="email" type="email" autoComplete="email" required />
+          <label htmlFor="sign-in-password">Password</label>
+          <input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
+          <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Signing in…' : 'Sign in'}</button>
+          <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
+        </form>
+        <p className="auth-modal__switch">New to Vyrobet? <button type="button" onClick={() => { setAuthError(''); setAuthModal('join'); }}>Join now</button></p>
+      </div>
+    </Dialog>
+    <Dialog open={authModal === 'join'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="join-now-title">
+      <div className="auth-modal__panel">
+        <button className="auth-modal__close" type="button" aria-label="Close join now" onClick={() => setAuthModal('')}>×</button>
+        <p className="eyebrow eyebrow--small">CREATE YOUR ACCOUNT</p>
+        <h2 id="join-now-title">Join now</h2>
+        <p className="auth-modal__intro">Create your account to get started. You must be 18 or older to use Vyrobet.</p>
+        <form className="auth-form" onSubmit={handleJoin}>
+          <label htmlFor="join-name">Full name</label>
+          <input id="join-name" name="name" type="text" autoComplete="name" required />
+          <label htmlFor="join-email">Email address</label>
+          <input id="join-email" name="email" type="email" autoComplete="email" required />
+          <label htmlFor="join-mobile">Mobile number</label>
+          <input id="join-mobile" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0712 345 678" required />
+          <label htmlFor="join-password">Password</label>
+          <input id="join-password" name="password" type="password" autoComplete="new-password" minLength="8" required />
+          <label htmlFor="join-password-confirm">Confirm password</label>
+          <input id="join-password-confirm" name="confirmPassword" type="password" autoComplete="new-password" minLength="8" required />
+          <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Sending code…' : 'Create account'}</button>
+          <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
+        </form>
+        <p className="auth-modal__switch">Already have an account? <button type="button" onClick={() => { setAuthError(''); setAuthModal('signin'); }}>Sign in</button></p>
+      </div>
+    </Dialog>
+    <Dialog open={authModal === 'confirm'} onClose={() => {}} className="auth-modal" labelledBy="email-confirmation-title">
+      <div className="auth-modal__panel">
+        <p className="eyebrow eyebrow--small">EMAIL CONFIRMATION</p>
+        <h2 id="email-confirmation-title">Confirm your email</h2>
+        <p className="auth-modal__intro">Enter the eight-digit code sent to your email address.</p>
+        <form className="auth-form" onSubmit={verifyEmail}>
+          <label htmlFor="email-confirmation-code">Confirmation code</label>
+          <input id="email-confirmation-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" maxLength="8" required />
+          <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Confirming…' : 'Confirm email'}</button>
+          <button className="auth-modal__resend" type="button" onClick={resendCode}>Resend confirmation code</button>
+          <p className="auth-modal__status" role="alert" aria-live="polite">{confirmationStatus}</p>
+        </form>
+      </div>
+    </Dialog>
+
+    <Dialog open={virtualBetsModal} onClose={() => setVirtualBetsModal(false)} className="jackpot-my-bets-modal virtual-my-bets-modal" labelledBy="virtual-my-bets-title">
+      <div className="jackpot-my-bets-modal__panel">
+        <button className="jackpot-my-bets-modal__close" type="button" aria-label="Close Virtual bets" onClick={() => setVirtualBetsModal(false)}>×</button>
+        <p className="eyebrow eyebrow--small">ACCOUNT</p>
+        <h2 id="virtual-my-bets-title">My Virtual bets <span>{filteredVirtualBets.length} bets</span></h2>
+        <div className="jackpot-my-bets__filters">
+          {['All', 'Pending', 'Won', 'Lost', 'Cancelled'].map((status) => <button className={`category-option${virtualBetFilter === status ? ' is-active' : ''}`} type="button" key={status} aria-pressed={virtualBetFilter === status} onClick={() => selectVirtualBetFilter(status)}>{status}</button>)}
+        </div>
+        <div className="jackpot-my-bets__list">
+          {!account.signedIn
+            ? <p className="jackpot-my-bets__empty">Sign in to view your Virtual bets.</p>
+            : filteredVirtualBets.slice((virtualBetsPage - 1) * PAGE_SIZE, virtualBetsPage * PAGE_SIZE).map((bet) => (
+              <article className="jackpot-my-bet virtual-my-bet" key={bet.id}>
+                <div className="jackpot-my-bet__top"><span className="jackpot-my-bet__type">Virtual</span><span className="jackpot-my-bet__date">Bet #{bet.id} · {bet.date || 'Date unavailable'}</span></div>
+                <strong className="jackpot-my-bet__stake">{kes(bet.stake)}</strong>
+                <span className={`jackpot-my-bet__status${bet.status === 'Won' ? ' is-won' : bet.status === 'Lost' ? ' is-lost' : ''}`}>{bet.status || 'Pending'}</span>
+                <div className="virtual-my-bet__legs">
+                  {(Array.isArray(bet.bet_legs) ? bet.bet_legs : []).map((leg, index) => (
+                    <div className="virtual-my-bet__leg" key={`${bet.id}:${index}`}>
+                      <span>{leg.home_team || 'Home'} vs {leg.away_team || 'Away'}</span>
+                      <strong>{leg.selection || 'Selection unavailable'}{leg.odds ? ` @ ${Number(leg.odds).toFixed(2)}` : ''}</strong>
+                    </div>
+                  ))}
+                  {!bet.bet_legs?.length && <span className="virtual-my-bet__fallback">{bet.selection || bet.market || 'Selection details unavailable'}</span>}
+                </div>
+                {bet.result && <p className="virtual-my-bet__result">Final results: {bet.result}</p>}
+              </article>
+            ))}
+          {account.signedIn && !filteredVirtualBets.length && <p className="jackpot-my-bets__empty">{virtualBets.length ? 'No Virtual bets match this status.' : 'No Virtual bets yet.'}</p>}
+        </div>
+        <Pagination page={virtualBetsPage} count={filteredVirtualBets.length} onChange={setVirtualBetsPage} label="Virtual bet pages" />
+      </div>
+    </Dialog>
+
+    <Dialog open={jackpotBetsModal} onClose={() => setJackpotBetsModal(false)} className="jackpot-my-bets-modal" labelledBy="jackpot-my-bets-title"><div className="jackpot-my-bets-modal__panel"><button className="jackpot-my-bets-modal__close" type="button" aria-label="Close Jackpot my bets" onClick={() => setJackpotBetsModal(false)}>×</button><p className="eyebrow eyebrow--small">ACCOUNT</p><h2 id="jackpot-my-bets-title">My Jackpot bets <span>{filteredJackpotBets.length} bets</span></h2><div className="category-strip">{[['All','All'],['daily','Daily'],['weekly','Weekly']].map(([value,label]) => <button className={`category-option${jackpotBetFilter === value ? ' is-active' : ''}`} type="button" key={value} aria-pressed={jackpotBetFilter === value} onClick={() => selectJackpotBetFilter(value)}>{label}</button>)}</div><div className="jackpot-my-bets__list">{!account.signedIn ? <p className="jackpot-my-bets__empty">Sign in to view your Jackpot entries.</p> : filteredJackpotBets.slice((jackpotMyBetsPage - 1) * PAGE_SIZE, jackpotMyBetsPage * PAGE_SIZE).map((bet) => <article className="jackpot-my-bet" key={bet.id}><div className="jackpot-my-bet__top"><span className="jackpot-my-bet__type">{String(bet.market || '').startsWith('Daily') ? 'Daily Jackpot' : 'Weekly Jackpot'}</span><span className="jackpot-my-bet__date">{bet.date || 'Date unavailable'}</span></div><strong className="jackpot-my-bet__stake">{kes(bet.stake)}</strong><span className={`jackpot-my-bet__status${bet.status === 'Won' ? ' is-won' : bet.status === 'Lost' ? ' is-lost' : ''}`}>{bet.status || 'Pending'}</span><div className="jackpot-my-bet__predictions">{(bet.predictions || []).map((outcome, index) => <span className="jackpot-my-bet__prediction" key={index} aria-label={`Game ${index + 1}: ${outcome || 'pending'}`}>{outcome || '?'}</span>)}</div></article>)}{account.signedIn && !filteredJackpotBets.length && <p className="jackpot-my-bets__empty">No Jackpot entries yet.</p>}</div><Pagination page={jackpotMyBetsPage} count={filteredJackpotBets.length} onChange={setJackpotMyBetsPage} label="Jackpot bet pages" /></div></Dialog>
+
+    <div className={`toast${toast ? ' is-visible' : ''}`} role="status" aria-live="polite">{toast}</div>
+  </>;
+}
+
+function providerDayOf(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+
+function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage }) {
+  const transactions = getPlayerTransactionHistory(rawTransactions);
+  const [legStatuses, setLegStatuses] = useState({});
+  const [refreshWarning, setRefreshWarning] = useState('');
+  useEffect(() => {
+    let alive = true;
+    const expanded = bets.filter((bet) => expandedBetIds.includes(String(bet.id)));
+    if (!expanded.length) { setRefreshWarning(''); return () => { alive = false; }; }
+    const refresh = async () => {
+      const sportsLegs = expanded.flatMap((bet) => (bet.bet_legs || []).filter((leg) => leg.category !== 'Virtuals').map((leg) => ({ bet, leg })));
+      const liveIds = [...new Set(sportsLegs.filter(({ bet, leg }) => bet.status === 'Pending' && leg.sport_id).map(({ leg }) => String(leg.sport_id)))];
+      const today = providerDay();
+      const dates = [...new Set(sportsLegs.flatMap(({ leg }) => {
+        const date = /^(\d{4}-\d{2}-\d{2})/.exec(String(leg.start_time || ''))?.[1];
+        return date && date <= today ? [date] : [];
+      }))];
+      const failures = [];
+      const [liveResults, fullTimeResults] = await Promise.all([
+        Promise.all(liveIds.map((id) => loadHistoryLive(id).catch((error) => { failures.push(error); return []; }))),
+        Promise.all(dates.map((date) => loadHistoryResults(date).catch((error) => { failures.push(error); return []; }))),
+      ]);
+      if (!alive) return;
+      const liveMatches = liveResults.flat();
+      const finalResults = fullTimeResults.flat();
+      const next = {};
+      expanded.forEach((bet) => {
+        const legs = Array.isArray(bet.bet_legs) ? bet.bet_legs : [];
+        let virtualLegIndex = 0;
+        legs.forEach((leg, index) => {
+          const key = `${bet.id}:${index}`;
+          if (leg.category === 'Virtuals') {
+            const virtualKey = bet.virtual_match_keys?.[virtualLegIndex];
+            virtualLegIndex += 1;
+            let session;
+            try { session = virtualKey ? JSON.parse(sessionStorage.getItem(`vyrobet-virtual:${virtualKey}`) || 'null') : null; } catch { session = null; }
+            if (session?.startedAt && session?.duration) {
+              const elapsedFromStart = Date.now() - session.startedAt;
+              if (elapsedFromStart < 0) {
+                next[key] = `Kickoff in ${Math.ceil(-elapsedFromStart / 1000)}s`;
+                return;
+              }
+              const elapsed = elapsedFromStart;
+              const done = elapsed >= session.duration;
+              const firstHalf = elapsed < (session.halfDuration || 25000);
+              const home = done ? session.finalHome : Math.floor(session.finalHome * Math.min(1, elapsed / session.duration));
+              const away = done ? session.finalAway : Math.floor(session.finalAway * Math.min(1, elapsed / session.duration));
+              next[key] = done ? `Full time · ${home}:${away}` : `${firstHalf ? 'First half' : 'Second half'} · ${Math.max(0, Math.ceil(((firstHalf ? (session.halfDuration || 25000) : session.duration) - elapsed) / 1000))}s · ${home}:${away}`;
+            } else if (bet.result) next[key] = `Full time · Result ${String(bet.result).split(' | ')[virtualLegIndex - 1] || ''}`;
+            return;
+          }
+          const matchId = String(leg.match_id || '');
+          const sportId = String(leg.sport_id || '');
+          const saved = sportsBookResults.find((result) => String(result.matchId) === matchId && (!sportId || !result.sportId || String(result.sportId) === sportId));
+          if (saved) { next[key] = `Full time · ${saved.score}`; return; }
+          const result = finalResults.find((item) => item.matchId === matchId && (!sportId || !item.sportId || item.sportId === sportId));
+          if (result) { next[key] = `${result.statusLabel === 'AP' ? 'After penalties' : 'Full time'} · ${result.score}`; return; }
+          const live = liveMatches.find((item) => String(item.parent_match_id || item.game_id || '') === matchId && (!sportId || String(item.sport_id || '') === sportId));
+          if (live) {
+            const status = matchStatus(live);
+            const score = finalScore(live);
+            next[key] = status === 'Finished' && score ? `Full time · ${score[0]}:${score[1]}` : status === 'Live' ? `LIVE${score ? ` · ${score[0]}:${score[1]}` : ''}${live.periodic_time ? ` · ${live.periodic_time}` : ''}` : 'Scheduled';
+            return;
+          }
+          const start = new Date(String(leg.start_time || '').replace(' ', 'T')).getTime();
+          next[key] = Number.isFinite(start) && start > Date.now() ? 'Scheduled' : bet.status === 'Pending' ? 'Live/full-time score unavailable' : `${bet.status || 'Settled'} · Result unavailable`;
+        });
+      });
+      setLegStatuses((previous) => ({ ...previous, ...next }));
+      setRefreshWarning(failures.length ? 'Some match results could not be refreshed. Saved results are still shown where available.' : '');
+    };
+    refresh();
+    return () => { alive = false; };
+  }, [bets, expandedBetIds, sportsBookResults]);
+  const deposits = transactions.filter((item) => item.type === 'Deposit' && item.status === 'Completed').reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const normalBets = bets.filter((bet) => bet.category !== 'Jackpots' && bet.category !== 'Virtuals');
+  const filteredBets = normalBets.filter((bet) => betFilter === 'All' || bet.status === betFilter);
+  const visibleTransactions = transactions.slice((transactionPage - 1) * PAGE_SIZE, transactionPage * PAGE_SIZE);
+  const visibleBets = filteredBets.slice((accountPage - 1) * PAGE_SIZE, accountPage * PAGE_SIZE);
+  const tabs = [['overview','Overview'],['deposit','Deposit'],['withdraw','Withdraw'],['transactions','Transactions'],['bets','Bet history'],['profile','Profile']];
+  const selectionsFor = (bet) => Array.isArray(bet.bet_legs) && bet.bet_legs.length ? bet.bet_legs : String(bet.selection || 'Selection details unavailable').split('|').map((selection) => ({ selection: selection.trim() }));
+  return <section className="account-section" aria-labelledby="account-title">
+    <div className="account-heading">
+      <div><p className="eyebrow eyebrow--small">ACCOUNT OVERVIEW</p><h2 id="account-title">My account</h2><p>Manage your balance, transactions, bets, and profile details.</p></div>
+      <div className="account-heading__actions">
+        <div className="account-balance"><span>Cash balance</span><strong>{kes(balance)}</strong><small>Registration bonus: {kes(bonusBalance)}</small></div>
+        {account.signedIn && <button className="account-signout account-signout--heading" type="button" onClick={signOut}>Log out</button>}
+      </div>
+    </div>
+    <div className="account-tabs" role="tablist" aria-label="Account sections">{tabs.map(([key,label]) => <button key={key} type="button" role="tab" aria-selected={accountTab === key} className={accountTab === key ? 'is-active' : ''} onClick={() => setAccountTab(key)}>{label}</button>)}</div>
+    {loading && <p className="feed-status" role="status">Loading account…</p>}
+    {accountTab === 'overview' && <div className="account-panel"><div className="account-summary-grid"><article><span>Available balance</span><strong>{kes(balance)}</strong><small>Account funds</small></article><article><span>Total deposits</span><strong>{kes(deposits)}</strong><small>Recorded deposits</small></article><article><span>Open bets</span><strong>{bets.length}</strong><small>Bet history</small></article><article><span>Transactions</span><strong>{transactions.length}</strong><small>Recorded locally</small></article></div><div className="account-card"><h3>Recent activity</h3><div className="account-list">{transactions.length ? transactions.slice(0,4).map((item) => <p key={item.id}><strong>{item.type}</strong><span>{item.method} · {item.date}</span><b>{kes(item.amount)}</b></p>) : <p>No activity yet.</p>}</div></div></div>}
+    {accountTab === 'deposit' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">WALLET</p><h3>Deposit</h3><p className="account-panel__intro">Add funds to your account balance using the available payment options.</p><button className="button button--primary" type="button" onClick={() => openWallet('deposit')}>Open deposit form</button></div></div>}
+    {accountTab === 'withdraw' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">WALLET</p><h3>Withdraw</h3><p className="account-panel__intro">Withdraw your winnings from KSh 100–50,000 per request and KSh 50,000 per day.</p><button className="button button--primary" type="button" onClick={() => openWallet('withdraw')}>Open withdrawal form</button></div></div>}
+    {accountTab === 'transactions' && <div className="account-panel"><div className="account-card transaction-card"><div className="account-card__heading"><h3>Transactions</h3><span>{transactions.length} records</span></div><div className="account-table-wrap transaction-table-wrap"><table className="transaction-table"><thead><tr>{['Date','Type','Method','Phone','Amount','Status'].map((label) => <th key={label}>{label}</th>)}</tr></thead><tbody>{visibleTransactions.length ? visibleTransactions.map((item) => <tr key={item.id}>{[item.date,item.type,item.method,item.phoneNumber || '—',kes(item.amount),item.status].map((value,index) => <td key={index} data-label={['Date','Type','Method','Phone','Amount','Status'][index]}>{value}</td>)}</tr>) : <tr><td colSpan="6">No transactions yet.</td></tr>}</tbody></table></div><Pagination page={transactionPage} count={transactions.length} onChange={setTransactionPage} label="Transaction pages" /></div></div>}
+    {accountTab === 'bets' && <div className="account-panel"><div className="account-card bet-history-card"><div className="account-card__heading"><div><h3>Bet history</h3><span>{betFilter === 'All' ? `${normalBets.length} bets` : `${filteredBets.length} of ${normalBets.length} bets`}</span></div><label className="bet-history-filter" htmlFor="bet-history-filter">Filter<select id="bet-history-filter" value={betFilter} onChange={(event) => { setBetFilter(event.target.value); setAccountPage(1); }}><option>All</option><option>Pending</option><option>Won</option><option>Lost</option><option>Cancelled</option></select></label></div><div className="account-table-wrap bet-history-table-wrap"><table className="bet-history-table"><thead><tr><th>Date</th><th>Market</th><th>Selections</th><th>Stake</th><th>Status</th><th>Action</th></tr></thead><tbody>{visibleBets.length ? visibleBets.map((bet) => {
+      const expanded = expandedBetIds.includes(String(bet.id));
+      const selections = selectionsFor(bet);
+      const fixtureStarted = hasStartedBetFixture(bet);
+      return <FragmentRow key={bet.id}><tr><td data-label="Date">{bet.date}</td><td data-label="Market">{bet.market}</td><td data-label="Selections">{selections.length} selection{selections.length === 1 ? '' : 's'} <button className="bet-history-expand" type="button" aria-expanded={expanded} onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}>{expanded ? 'Hide' : 'View'}</button></td><td data-label="Stake">{kes(bet.stake)}{bet.bonus_stake > 0 && <small className="bet-history-bonus-tag">Bonus-funded</small>}</td><td data-label="Status"><span className={`bet-history-status ${bet.status === 'Won' ? 'is-won' : bet.status === 'Lost' ? 'is-lost' : bet.status === 'Cancelled' ? 'is-cancelled' : 'is-pending'}`}>{bet.status || 'Unknown'}</span></td><td data-label="Action">{bet.status === 'Pending' ? <button className="bet-history-delete" type="button" disabled={fixtureStarted} title={fixtureStarted ? 'At least one fixture has started; this bet cannot be deleted.' : undefined} onClick={() => deletePendingBet(bet)}>{fixtureStarted ? 'Locked' : 'Delete'}</button> : '—'}</td></tr>{expanded && <tr className="bet-history-details-row"><td className="bet-history-details-cell" colSpan="6"><div className="bet-history-summary"><div className="bet-history-summary__item"><span>Total odds</span><strong>{selections.reduce((total, item) => total * (Number(item.odds) || 1), 1).toFixed(2)}</strong></div><div className="bet-history-summary__item"><span>Total stake</span><strong>{kes(bet.stake)}</strong></div></div><div className="bet-history-selections">{selections.map((selection,index) => <div className="bet-history-selection" key={index}>{selection.home_team && <strong className="bet-history-selection__fixture">{selection.home_team} vs {selection.away_team}</strong>}{selection.market && <span className="bet-history-selection__market">{selection.market}</span>}<span className="bet-history-selection__pick">{selection.selection || selection.outcome_key || 'Selection unavailable'}{Number(selection.odds) > 0 ? ` @ ${Number(selection.odds).toFixed(2)}` : ''}</span><div className="bet-history-selection__meta"><span className="bet-history-selection__time">Kickoff · {formatStartTime(selection.start_time)}</span><span className="bet-history-selection__status">{legStatuses[`${bet.id}:${index}`] || (bet.status === 'Pending' ? 'Checking live/full-time result…' : `${bet.status} · ${bet.result || 'Result unavailable'}`)}</span></div></div>)}</div>{refreshWarning && <p className="bet-history-refresh-warning" role="status">{refreshWarning}</p>}</td></tr>}</FragmentRow>;
+    }) : <tr><td colSpan="6">{normalBets.length ? `No ${betFilter.toLowerCase()} bets.` : 'No bets yet.'}</td></tr>}</tbody></table></div><Pagination page={accountPage} count={filteredBets.length} onChange={setAccountPage} label="Bet history pages" /></div></div>}
+    {accountTab === 'profile' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">PROFILE</p><h3>Account details</h3><form className="account-form" onSubmit={saveProfile}><label htmlFor="profile-name">Full name</label><input id="profile-name" name="name" type="text" defaultValue={account.name || ''} required /><label htmlFor="profile-email">Email address</label><input id="profile-email" name="email" type="email" defaultValue={account.email || ''} required /><label htmlFor="profile-phone">Registered mobile number</label><input id="profile-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={account.phone || ''} placeholder="0712 345 678" required /><button className="button button--primary" type="submit">Save profile</button></form></div></div>}
+  </section>;
+}
+
+function FragmentRow({ children }) {
+  return <>{children}</>;
+}
+
+export default App;

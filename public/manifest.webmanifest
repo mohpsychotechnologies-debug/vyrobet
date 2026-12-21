@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "Vyrobet",
+  "short_name": "Vyrobet",
+  "description": "Vyrobet sportsbook and casino preview.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0d0a14",
+  "theme_color": "#0d0a14",
+  "icons": [
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

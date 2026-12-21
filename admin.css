@@ -51,6 +51,9 @@ a { color: inherit; text-decoration: none; }
 .admin-button:hover { border-color: #8056a0; color: #fff; }
 .admin-button--primary { border-color: transparent; background: linear-gradient(105deg, #b631e6, #496cff); color: #fff; box-shadow: 0 7px 20px #853dff35; }
 .admin-button--quiet { background: transparent; }
+.admin-button--danger { border-color: #874252; background: #3a1c27; color: #ffb1c0; }
+.admin-button--danger:hover:not(:disabled) { border-color: #bd5d70; background: #4a202d; color: #fff; }
+.admin-button:disabled { cursor: not-allowed; opacity: .55; }
 
 .admin-welcome { display: flex; justify-content: space-between; align-items: end; gap: 20px; padding: 25px 28px; border: 1px solid #49345f; border-radius: 11px; background: radial-gradient(ellipse at 88% 30%, #38215b, #252047 33%, #171220 72%); }
 .admin-welcome h2 { margin: 7px 0 6px; font: 600 25px var(--display); letter-spacing: -.04em; }
@@ -91,11 +94,34 @@ a { color: inherit; text-decoration: none; }
 .admin-search { width: min(260px, 100%); height: 36px; padding: 0 10px; border: 1px solid #4a385a; border-radius: 6px; background: #100c19; color: #eee8f5; font-size: 10px; }
 .admin-table-wrap { overflow-x: auto; }
 .admin-table { width: 100%; border-collapse: collapse; font-size: 9px; }
+.admin-table--bets { min-width: 1040px; table-layout: fixed; }
+.admin-table--deposit-reports { min-width: 1160px; table-layout: fixed; }
+.admin-table--deposit-reports th:nth-child(1) { width: 100px; }.admin-table--deposit-reports th:nth-child(2) { width: 180px; }.admin-table--deposit-reports th:nth-child(3), .admin-table--deposit-reports th:nth-child(4), .admin-table--deposit-reports th:nth-child(5) { width: 115px; }.admin-table--deposit-reports th:nth-child(6) { width: 140px; }.admin-table--deposit-reports th:nth-child(7) { width: 145px; }.admin-table--deposit-reports th:nth-child(8) { width: 320px; }
+.admin-deposit-review-field { display: grid; gap: 4px; margin-bottom: 7px; color: #a99eb5; font-size: 8px; }
+.admin-deposit-amount, .admin-deposit-note { width: 100%; min-height: 32px; padding: 5px 7px; border: 1px solid #4a385a; border-radius: 5px; background: #100c19; color: #eee8f5; font-size: 9px; }
+.admin-receipt-code { color: #e4caff; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; }
+.admin-table--bets th:nth-child(1) { width: 60px; }.admin-table--bets th:nth-child(2) { width: 125px; }.admin-table--bets th:nth-child(3) { width: 180px; }.admin-table--bets th:nth-child(4) { width: 90px; }.admin-table--bets th:nth-child(5), .admin-table--bets th:nth-child(6) { width: 225px; }.admin-table--bets th:nth-child(7) { width: 95px; }.admin-table--bets th:nth-child(8) { width: 85px; }
 .admin-table th, .admin-table td { padding: 11px 9px; border-bottom: 1px solid #30253d; text-align: left; white-space: nowrap; }
 .admin-table th { color: #9e92a9; font-size: 8px; letter-spacing: .07em; text-transform: uppercase; }
 .admin-table td { color: #d4cadb; }
 .admin-table td strong { color: #f0e2fb; font-size: 9px; }
+.admin-table--bets .admin-bet-market, .admin-table--bets .admin-bet-selection { white-space: normal; vertical-align: top; }
+.admin-bet-summary { display: block; overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+.admin-bet-bonus { display: block; margin-top: 3px; color: #b89be7; font-size: 8px; }
+.admin-bet-details { margin-top: 6px; }
+.admin-bet-details summary { color: #d6a5ff; font-size: 8px; font-weight: 700; cursor: pointer; }
+.admin-bet-details summary:hover { color: #fff; }
+.admin-bet-details__list { display: grid; gap: 5px; width: min(440px, 60vw); max-height: 260px; overflow: auto; margin-top: 6px; white-space: normal; }
+.admin-bet-leg { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(100px, .7fr); align-items: start; gap: 7px; padding: 7px; border: 1px solid #3d2d4a; border-radius: 5px; background: #120e1a; }
+.admin-bet-leg__number { display: grid; width: 18px; height: 18px; place-items: center; border-radius: 50%; background: #2b1b3d; color: #d6a5ff; font-size: 8px; font-weight: 700; }
+.admin-bet-leg__fixture, .admin-bet-leg__selection { min-width: 0; display: grid; gap: 3px; white-space: normal; overflow-wrap: anywhere; }
+.admin-bet-leg__fixture strong, .admin-bet-leg__selection { color: #f0e2fb; font-size: 8px; }
+.admin-bet-leg__fixture span { color: #9e92a9; font-size: 8px; }
 .admin-table__status { display: inline-flex; padding: 4px 7px; border: 1px solid #49345f; border-radius: 999px; color: #c8bad2; font-size: 8px; }
+.admin-table__status.is-active { border-color: #39795a; background: #1a3727; color: #95efbd; }
+.admin-table__status.is-inactive { border-color: #874252; background: #3a1c27; color: #ff9fb4; }
+.admin-table__actions { min-width: 190px; white-space: nowrap; }
+.admin-table__action { min-height: 30px; padding: 0 9px; font-size: 8px; }
 .admin-table__empty { color: #887d92 !important; text-align: center !important; }
 .admin-pagination { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 12px; }
 .admin-pagination button { min-height: 31px; padding: 0 11px; border: 1px solid #49345f; border-radius: 6px; background: #21172d; color: #e4d8ed; font-size: 9px; font-weight: 700; cursor: pointer; }

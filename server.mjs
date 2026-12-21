@@ -1,8 +1,10 @@
+import 'dotenv/config';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateRegistrationBonusProviderLegs } from './src/shared/registration-bonus-provider.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const apiUrl = new URL('https://api.pushvault.shop/api/v1/sports/odibets/sport');
@@ -40,18 +42,23 @@ const sportsCatalog = [
   { id: 'futsal', name: 'Futsal' },
 ];
 const staticFiles = new Map([
-  ['/', ['index.html', 'text/html; charset=utf-8']],
-  ['/index.html', ['index.html', 'text/html; charset=utf-8']],
-  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json; charset=utf-8']],
-  ['/app-icon.svg', ['app-icon.svg', 'image/svg+xml; charset=utf-8']],
-  ['/vyrobet-logo.png', ['vyrobet-logo.png', 'image/png']],
-  ['/admin', ['admin.html', 'text/html; charset=utf-8']],
-  ['/admin.html', ['admin.html', 'text/html; charset=utf-8']],
-  ['/admin.css', ['admin.css', 'text/css; charset=utf-8']],
-  ['/admin.js', ['admin.js', 'text/javascript; charset=utf-8']],
-  ['/supabase-config.js', ['supabase-config.js', 'text/javascript; charset=utf-8']],
-  ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/index.html', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/manifest.webmanifest', ['dist/manifest.webmanifest', 'application/manifest+json; charset=utf-8']],
+  ['/app-icon.svg', ['dist/app-icon.svg', 'image/svg+xml; charset=utf-8']],
+  ['/vyrobet-logo.png', ['dist/vyrobet-logo.png', 'image/png']],
+  ['/admin', ['dist/admin.html', 'text/html; charset=utf-8']],
+  ['/admin.html', ['dist/admin.html', 'text/html; charset=utf-8']],
+  ['/supabase-config.js', ['dist/supabase-config.js', 'text/javascript; charset=utf-8']],
+]);
+const assetContentTypes = new Map([
+  ['.css', 'text/css; charset=utf-8'],
+  ['.js', 'text/javascript; charset=utf-8'],
+  ['.svg', 'image/svg+xml; charset=utf-8'],
+  ['.png', 'image/png'],
+  ['.webp', 'image/webp'],
+  ['.woff', 'font/woff'],
+  ['.woff2', 'font/woff2'],
 ]);
 const port = Number(process.env.PORT || 3000);
 let casinoGamesCache = null;
@@ -218,6 +225,22 @@ async function verifySupabaseUser(request) {
     error.statusCode = 401;
     throw error;
   }
+  if (!supabaseServiceRoleKey) throw new Error('Supabase service credentials are not configured.');
+  const profileResponse = await fetch(`${supabaseUrl}/rest/v1/account_profiles?select=is_active&user_id=eq.${encodeURIComponent(payload.id)}&limit=1`, {
+    headers: {
+      apikey: supabaseServiceRoleKey,
+      Authorization: `Bearer ${supabaseServiceRoleKey}`,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  const profiles = await profileResponse.json();
+  if (!profileResponse.ok) throw new Error(profiles.message || 'Unable to verify account status.');
+  if (!profiles[0] || profiles[0].is_active === false) {
+    const error = new Error('This account is deactivated.');
+    error.statusCode = 403;
+    throw error;
+  }
   return payload;
 }
 
@@ -245,7 +268,11 @@ async function supabaseRpc(functionName, args, useServiceRole = true) {
       payload = { message: responseText };
     }
   }
-  if (!response.ok) throw new Error(payload?.message || payload?.error || `Supabase RPC ${functionName} failed.`);
+  if (!response.ok) {
+    const error = new Error(payload?.message || payload?.error || `Supabase RPC ${functionName} failed.`);
+    error.statusCode = response.status >= 500 ? 502 : 400;
+    throw error;
+  }
   return payload;
 }
 
@@ -881,6 +908,82 @@ async function handleVyroLeague(requestUrl, response) {
   }
 }
 
+async function handleBonusBet(request, response) {
+  if (request.method !== 'POST') {
+    response.setHeader('Allow', 'POST');
+    sendJson(response, 405, { error: 'Method not allowed.' });
+    return;
+  }
+
+  try {
+    const user = await verifySupabaseUser(request);
+    const body = await readJsonBody(request);
+    const legs = body.p_bet_legs;
+    const stake = Number(body.p_stake);
+    if (!Array.isArray(legs) || legs.length < 5
+      || new Set(legs.map((leg) => String(leg?.match_id || '').trim())).size < 5) {
+      sendJson(response, 400, { error: 'A bonus bet needs at least five different sportsbook fixtures.' });
+      return;
+    }
+    if (!Number.isFinite(stake) || stake <= 0) {
+      sendJson(response, 400, { error: 'Enter a valid bonus stake.' });
+      return;
+    }
+
+    const groups = new Map();
+    for (const leg of legs) {
+      const day = String(leg?.start_time || '').slice(0, 10);
+      const sportId = String(leg?.sport_id || '').trim();
+      const competitionId = String(leg?.competition_id || '').trim();
+      if (leg?.category !== 'Sportsbook') {
+        sendJson(response, 400, { error: 'Registration bonus is only valid on sportsbook bets.' });
+        return;
+      }
+      if (!isValidDay(day) || !/^\d+$/.test(sportId) || !/^\d+$/.test(competitionId)) {
+        sendJson(response, 400, { error: 'A selected fixture is missing valid sportsbook details. Refresh your bet slip.' });
+        return;
+      }
+      const key = `${day}:${sportId}:${competitionId}`;
+      if (!groups.has(key)) groups.set(key, { day, sportId, competitionId });
+    }
+
+    const results = await mapWithConcurrency([...groups.values()], 6, (group) => (
+      getProviderData({ ...group, perPage: 200 })
+    ));
+    const failedResult = results.find((result) => result?.error);
+    if (failedResult) {
+      console.error('Unable to verify registration bonus odds:', failedResult.error);
+      const error = new Error('Unable to verify current sportsbook odds. Please try again.');
+      error.statusCode = 502;
+      throw error;
+    }
+    const fixtures = results.flatMap((result) => {
+      if (!Array.isArray(result?.data?.matches)) {
+        const error = new Error('Sports API returned invalid fixtures during bonus bet verification.');
+        error.statusCode = 502;
+        throw error;
+      }
+      return result.data.matches;
+    });
+    const verifiedLegs = validateRegistrationBonusProviderLegs(legs, fixtures);
+    const market = verifiedLegs.map((leg) => `${leg.home_team} vs ${leg.away_team}`).join(' | ');
+    const selection = verifiedLegs.map((leg) => `${leg.selection} @ ${leg.odds.toFixed(2)}`).join(' | ');
+    const bet = await supabaseRpc('place_bonus_bet', {
+      p_user_id: user.id,
+      p_market: market,
+      p_selection: selection,
+      p_stake: stake,
+      p_bet_legs: verifiedLegs,
+    });
+    sendJson(response, 200, { bet });
+  } catch (error) {
+    console.error('Registration bonus bet placement failed:', error);
+    sendJson(response, error.statusCode || 502, {
+      error: error.message || 'Unable to place the registration bonus bet.',
+    });
+  }
+}
+
 async function handleEvents(requestUrl, response, request) {
   if (requestUrl.pathname === '/api/pay/deposit') {
     await handlePayDeposit(request, response);
@@ -1271,6 +1374,10 @@ async function handleEvents(requestUrl, response, request) {
 const server = createServer(async (request, response) => {
   try {
     const requestUrl = new URL(request.url || '/', 'http://localhost');
+    if (requestUrl.pathname === '/api/bonus-bet') {
+      await handleBonusBet(request, response);
+      return;
+    }
     if (requestUrl.pathname === '/api/pay/deposit') {
       await handleEvents(requestUrl, response, request);
       return;
@@ -1303,18 +1410,43 @@ const server = createServer(async (request, response) => {
       response.end();
       return;
     }
+    let filePath;
+    let contentType;
     const asset = staticFiles.get(requestUrl.pathname);
-    if (!asset) {
+    if (asset) {
+      const [fileName, mappedContentType] = asset;
+      filePath = join(root, fileName);
+      contentType = mappedContentType;
+    } else if (requestUrl.pathname.startsWith('/assets/')) {
+      let relativePath;
+      try {
+        relativePath = decodeURIComponent(requestUrl.pathname.slice('/assets/'.length));
+      } catch {
+        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+        response.end('Invalid asset path');
+        return;
+      }
+      const assetsRoot = resolve(root, 'dist', 'assets');
+      filePath = resolve(assetsRoot, relativePath);
+      if (!filePath.startsWith(`${assetsRoot}${sep}`)) {
+        response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        response.end('Not found');
+        return;
+      }
+      contentType = assetContentTypes.get(extname(filePath).toLowerCase()) || 'application/octet-stream';
+    } else {
       response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       response.end('Not found');
       return;
     }
 
-    const [fileName, contentType] = asset;
-    const contents = await readFile(join(root, fileName));
+    const contents = await readFile(filePath);
     response.writeHead(200, {
       'Content-Type': contentType,
       'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': requestUrl.pathname.startsWith('/assets/')
+        ? 'public, max-age=31536000, immutable'
+        : 'no-cache',
     });
     response.end(request.method === 'HEAD' ? undefined : contents);
   } catch (error) {

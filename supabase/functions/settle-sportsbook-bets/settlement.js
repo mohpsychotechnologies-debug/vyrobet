@@ -61,7 +61,12 @@ function getLegOutcome(leg, result) {
 
 export function evaluateSportsbookBet(bet, results) {
   const legs = bet?.bet_legs;
-  if (!Array.isArray(legs) || legs.length === 0 || legs.some((leg) => leg.category !== 'Sportsbook')) {
+  const category = bet?.category || 'Sportsbook';
+  if (!['Sportsbook', 'SRL'].includes(category)
+    || !Array.isArray(legs)
+    || legs.length === 0
+    || legs.some((leg) => !['Sportsbook', 'SRL'].includes(leg.category)
+      || (category === 'Sportsbook' && leg.category !== 'Sportsbook'))) {
     return null;
   }
 

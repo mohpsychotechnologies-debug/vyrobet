@@ -86,10 +86,10 @@ const policyContent = {
     title: 'Terms & Conditions',
     sections: [
       {
-        title: 'Preview platform',
+        title: 'Sportsbook betting',
         paragraphs: [
-          'Vyrobet is currently a preview experience. It does not accept real-money deposits, place real-money wagers, process payouts, or issue real rewards.',
-          'Balances, bets, transactions, jackpots, and promotional displays are simulated and are provided for product preview purposes.',
+          'Sportsbook bets are placed using funds in your available account balance. Supported markets are settled automatically when final results are available from the sports results provider.',
+          'Virtual leagues, jackpots, promotions, and casino preview links may be simulated or unavailable for real-money play.',
         ],
       },
       {
@@ -119,13 +119,13 @@ const policyContent = {
       {
         title: 'Information we use',
         paragraphs: [
-          'Vyrobet may process account details such as your name, email address, phone number, profile settings, authentication records, simulated transactions, and bet history.',
+          'Vyrobet may process account details such as your name, email address, phone number, profile settings, authentication records, wallet transactions, and bet history.',
         ],
       },
       {
         title: 'How information is used',
         paragraphs: [
-          'Information is used to operate account features, save preview activity, provide customer care, protect the platform, and improve reliability.',
+          'Information is used to operate account features, record wallet and betting activity, provide customer care, protect the platform, and improve reliability.',
         ],
       },
       {
@@ -1679,6 +1679,7 @@ document.querySelectorAll('.filter-chip[data-game-filter]').forEach((button) => 
 
 function updateSlip() {
   const hasPicks = selectedPicks.length > 0;
+  const isSportsbookSlip = hasPicks && selectedPicks.every((pick) => pick.category === 'Sportsbook');
   mobileSlipBar.hidden = !hasPicks;
   document.body.classList.toggle('has-mobile-slip', hasPicks);
   mobileSlipCount.textContent = `${selectedPicks.length} ${selectedPicks.length === 1 ? 'selection' : 'selections'}`;
@@ -1686,6 +1687,14 @@ function updateSlip() {
   slipContent.hidden = !hasPicks;
   modalEmptySlip.hidden = hasPicks;
   modalSlipContent.hidden = !hasPicks;
+  document.querySelectorAll('.place-button').forEach((button) => {
+    button.textContent = isSportsbookSlip ? 'Place bet' : 'Place preview bet';
+  });
+  document.querySelectorAll('.slip-note').forEach((note) => {
+    note.textContent = isSportsbookSlip
+      ? 'Stake is deducted from your account balance. Supported markets are settled automatically when final results are available.'
+      : 'Preview accumulator. One pick per fixture; another outcome on the same fixture replaces it.';
+  });
   betCount.textContent = String(selectedPicks.length);
   document.querySelectorAll('[data-clear-bet-slip]').forEach((button) => {
     button.disabled = !hasPicks;
@@ -1812,9 +1821,11 @@ document.querySelectorAll('[data-clear-bet-slip]').forEach((button) => {
 
 async function placeBet() {
   if (betSubmissionInProgress) return;
+  const isSportsbookSlip = selectedPicks.length > 0
+    && selectedPicks.every((pick) => pick.category === 'Sportsbook');
   if (!currentAccount.signedIn || !currentAccount.userId) {
     openAuthModal('sign-in-modal');
-    showToast('Sign in to place a test bet.');
+    showToast(isSportsbookSlip ? 'Sign in to place a bet.' : 'Sign in to place a preview bet.');
     return;
   }
   const stake = Number(stakeInput.value);
@@ -1878,11 +1889,13 @@ async function placeBet() {
     if (error) throw error;
     const { data: sessionData } = await supabaseClient.auth.getSession();
     await loadSupabaseAccount(sessionData.session?.user);
-    showToast('Test bet placed. Simulated stake deducted from your balance.');
+    showToast(category === 'Sportsbook'
+      ? 'Bet placed. Stake deducted from your account balance.'
+      : 'Preview bet placed. Simulated stake deducted from your balance.');
     if (betSlipModal.open) betSlipModal.close();
   } catch (error) {
-    console.error('Unable to place test bet:', error);
-    showToast(error.message || 'Unable to place the test bet.');
+    console.error('Unable to place bet:', error);
+    showToast(error.message || 'Unable to place the bet.');
   } finally {
     betSubmissionInProgress = false;
     placeButtons.forEach((button) => { button.disabled = false; });

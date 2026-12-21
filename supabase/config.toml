@@ -1,2 +1,5 @@
 [functions.settle-sportsbook-bets]
 verify_jwt = false
+
+[functions.admin-manage-user-account]
+verify_jwt = true

@@ -84,3 +84,35 @@ test('does not match the same fixture id from a different sport', () => {
 
   assert.equal(result, null);
 });
+
+test('settles SRL bets from provider-confirmed final results', () => {
+  const result = evaluateSportsbookBet({
+    category: 'SRL',
+    bet_legs: [makeLeg({ category: 'SRL', sport_id: '1' })],
+  }, [makeResult()]);
+
+  assert.equal(result.status, 'Won');
+  assert.equal(result.payoutOdds, 2);
+});
+
+test('settles accumulators containing sportsbook and SRL selections', () => {
+  const result = evaluateSportsbookBet({
+    category: 'SRL',
+    bet_legs: [
+      makeLeg({ category: 'Sportsbook' }),
+      makeLeg({ category: 'SRL', match_id: 'match-2', odds: 1.5 }),
+    ],
+  }, [makeResult(), makeResult({ matchId: 'match-2' })]);
+
+  assert.equal(result.status, 'Won');
+  assert.equal(result.payoutOdds, 3);
+});
+
+test('does not settle preview selections through the SRL settlement job', () => {
+  const result = evaluateSportsbookBet({
+    category: 'SRL',
+    bet_legs: [makeLeg({ category: 'Virtuals' })],
+  }, [makeResult()]);
+
+  assert.equal(result, null);
+});
