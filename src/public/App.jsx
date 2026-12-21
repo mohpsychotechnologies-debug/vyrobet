@@ -307,7 +307,7 @@ function App() {
   const [catalogReady, setCatalogReady] = useState(false);
   const [catalogReload, setCatalogReload] = useState(0);
   const [catalogError, setCatalogError] = useState('');
-  const [sportId, setSportId] = useState('soccer');
+  const [sportId, setSportId] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [day, setDay] = useState('');
   const [competitionId, setCompetitionId] = useState('all');
@@ -349,7 +349,6 @@ function App() {
   const [leagueResultsStatus, setLeagueResultsStatus] = useState('');
   const [leagueResultsLoading, setLeagueResultsLoading] = useState(false);
   const [leagueStatus, setLeagueStatus] = useState('Loading SRL fixtures…');
-  const [leagueFeedLabel, setLeagueFeedLabel] = useState('Odibets SRL feed');
   const [adminState, setAdminState] = useState({});
   const [adminLeagueGames, setAdminLeagueGames] = useState({});
   const [virtualSessions, setVirtualSessions] = useState({});
@@ -505,8 +504,7 @@ function App() {
         if (!alive) return;
         const sports = payload.sports;
         setCatalog(sports);
-        const initial = sports.find((sport) => sport.id === 'soccer') || sports[0];
-        setSportId(selectedStatus === 'Live' ? '' : (initial?.id || ''));
+        setSportId((current) => sports.some((sport) => String(sport.id) === String(current)) ? current : '');
         setCompetitionId('all');
         setCatalogError('');
         const total = sports.reduce((n, sport) => n + (sport.competitions || []).length, 0);
@@ -871,7 +869,6 @@ function App() {
       return;
     }
     setLeagueStatus('Loading SRL fixtures…');
-    setLeagueFeedLabel('Odibets SRL feed');
     try {
       const response = await fetch('/api/vyro-league', { headers: { Accept: 'application/json' } });
       const payload = await response.json();
@@ -1690,7 +1687,7 @@ function App() {
         </div>
         {page === 'live' && <div className="live-results-shortcut-row"><button className="live-results-shortcut" type="button" aria-controls="live-results" onClick={() => { setResultsModal(true); setResultDate((value) => value || providerDay()); }}>{'Full-time results'}<span className="live-results-shortcut__count">{sportsBookResults.length}</span><span aria-hidden="true">↓</span></button></div>}
         <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>
-        <div className="event-list" aria-busy={eventsLoading} onScroll={loadMoreFixtures}>{eventsLoading ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>) : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} />)}</div>
+        <div className="event-list" aria-busy={eventsLoading} onScroll={loadMoreFixtures}>{eventsLoading ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>) : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} />)}{!eventsLoading && fixtureLimit < visibleMatches.length && <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>}</div>
         <p className="preview-disclaimer">Place sportsbook bets using your account balance. Supported markets are settled automatically when final results are available.</p>
       </div>
       <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} />
@@ -1712,7 +1709,7 @@ function App() {
     </section>}
 
     {page === 'vyro-league' && <section className="collection-section vyro-league-layout"><div className="collection-banner collection-banner--league"><div><p className="eyebrow eyebrow--small">VYRO LEAGUE</p><h2>Choose your league</h2><p>Browse competitions in the Vyro League hub.</p></div></div><div className="vyro-league-controls"><div className="category-strip" role="group" aria-label="Vyro League competitions">{[['srl', 'SRL Games'], ['english', 'English League'], ['spanish', 'Spanish League'], ['kenyan', 'Kenyan League'], ['italian', 'Italian League'], ['champions', 'Champions League']].map(([key, label]) => <button key={key} type="button" className={`category-option${leagueCategory === key ? ' is-active' : ''}`} aria-pressed={leagueCategory === key} onClick={() => loadLeague(key)}>{label}</button>)}</div><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" aria-label="Open My Virtual bets" onClick={() => setVirtualBetsModal(true)}><span>My Virtual bets</span><span>{virtualBets.length}</span></button></div>
-      <section className="collection-panel"><div className="vyro-feed-heading"><div><p className="eyebrow eyebrow--small">FIXTURE FEED</p><h3>{leagueLabel}</h3></div><span className="vyro-feed-label">{leagueFeedLabel}</span></div>{virtualRoundCountdown !== null
+      <section className="collection-panel"><div className="vyro-feed-heading"><div><p className="eyebrow eyebrow--small">FIXTURE FEED</p><h3>{leagueLabel}</h3></div></div>{virtualRoundCountdown !== null
         ? <div className="vyro-round-countdown" role="timer" aria-live="polite" aria-label={`Matches start in ${virtualRoundCountdown} seconds`}><span className="vyro-round-countdown__label">MATCHES START IN</span><strong className="vyro-round-countdown__value">{virtualRoundCountdown}</strong><span className="vyro-round-countdown__note">Fixtures start together</span></div>
         : <div className="vyro-league-feed">{leagueMatches.map(({ match, index, virtual }) => {
         const category = leagueCategory;
