@@ -658,6 +658,7 @@
           <label for="deposit-amount">Amount (KSh)</label><input id="deposit-amount" type="number" min="1" step="1" required placeholder="1000">
           <label for="deposit-method">Payment method</label><select id="deposit-method"><option>M-Pesa Paybill</option></select>
           <button class="button button--primary" type="submit">Send STK Push</button>
+          <p class="wallet-modal__status" id="deposit-status" role="status" aria-live="polite"></p>
         </form>
         <div class="paybill-instructions">
           <strong>Offline M-Pesa deposit</strong>
@@ -690,6 +691,7 @@
           <p class="account-form__note">Withdraw winnings from KSh 100–50,000 per request. The daily withdrawal limit is KSh 50,000.</p>
           <label for="withdraw-method">Withdrawal method</label><select id="withdraw-method"><option>M-Pesa B2C</option></select>
           <button class="button button--primary" type="submit">Request withdrawal</button>
+          <p class="wallet-modal__status" id="withdraw-status" role="status" aria-live="polite"></p>
         </form>
       </div>
     </dialog>

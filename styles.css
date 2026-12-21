@@ -557,6 +557,10 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .auth-modal__resend:disabled { border-color: #40324d; background: #18121f; color: #786d82; cursor: wait; }
 .auth-modal__status { min-height: 16px; margin: 10px 0 0; color: #ff9fb4; font-size: 10px; line-height: 1.5; text-align: center; }
 .auth-modal__status.is-success { color: #95efbd; }
+.wallet-modal__status { min-height: 16px; margin: 2px 0 0; color: #a99eb5; font-size: 10px; line-height: 1.5; }
+.wallet-modal__status:empty { display: none; }
+.wallet-modal__status.is-error { color: #ff9fb4; }
+.wallet-modal__status.is-success { color: #95efbd; }
 .policy-modal { width: min(720px, calc(100% - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid #5a4071; border-radius: 12px; background: #171220; color: var(--text); box-shadow: 0 24px 80px #000b; overflow-y: auto; }
 .policy-modal::backdrop { background: rgba(5, 3, 10, .78); backdrop-filter: blur(4px); }
 .policy-modal__panel { position: relative; padding: 28px; }

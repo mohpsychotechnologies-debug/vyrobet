@@ -3026,6 +3026,14 @@ function updateWithdrawalAvailability() {
   if (withdrawSubmit) withdrawSubmit.disabled = availability.available < 100;
 }
 
+function setWalletFormStatus(type, message, state = '') {
+  const statusElement = document.querySelector(type === 'Deposit' ? '#deposit-status' : '#withdraw-status');
+  if (!statusElement) return;
+  statusElement.textContent = message;
+  statusElement.classList.toggle('is-error', state === 'error');
+  statusElement.classList.toggle('is-success', state === 'success');
+}
+
 async function addAccountTransaction(type, amount, method, phoneNumber) {
   if (!requireSupabase() || !currentAccount.signedIn) {
     showToast('Sign in before making a transaction.');
@@ -3038,7 +3046,10 @@ async function addAccountTransaction(type, amount, method, phoneNumber) {
   accountTransactionInProgress = true;
   const formId = type === 'Deposit' ? '#deposit-form' : '#withdraw-form';
   const submitButton = document.querySelector(`${formId} button[type="submit"]`);
+  const originalButtonText = submitButton.textContent;
+  setWalletFormStatus(type, '');
   submitButton.disabled = true;
+  submitButton.textContent = type === 'Deposit' ? 'Sending STK Push…' : 'Submitting…';
   try {
     const { data: sessionData } = await supabaseClient.auth.getSession();
     const accessToken = sessionData.session?.access_token;
@@ -3055,16 +3066,29 @@ async function addAccountTransaction(type, amount, method, phoneNumber) {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || 'Unable to process the M-Pesa request.');
     const reference = payload.transactionReference;
-    if (reference) await waitForMpesaStatus(reference);
+    if (reference) {
+      setWalletFormStatus(
+        type,
+        type === 'Deposit'
+          ? 'STK prompt sent. Check your phone and enter your M-Pesa PIN.'
+          : 'Withdrawal request sent. Waiting for Safaricom confirmation.',
+        'success',
+      );
+      const completed = await waitForMpesaStatus(reference);
+      if (!completed) {
+        setWalletFormStatus(type, 'Request is pending. It will update when Safaricom confirms.');
+      }
+    }
     await loadSupabaseAccount(sessionData.session?.user);
     return true;
   } catch (error) {
     console.error('Supabase transaction failed:', error);
-    showToast(error.message || 'Unable to record the transaction.');
+    setWalletFormStatus(type, error.message || 'Unable to record the transaction.', 'error');
     return false;
   } finally {
     accountTransactionInProgress = false;
     submitButton.disabled = false;
+    submitButton.textContent = originalButtonText;
   }
 
   async function waitForMpesaStatus(reference, timeoutMs = 90000) {
@@ -3076,25 +3100,26 @@ async function addAccountTransaction(type, amount, method, phoneNumber) {
         .eq('external_reference', reference)
         .maybeSingle();
       if (error) throw error;
-      if (data?.status === 'Completed') return;
+      if (data?.status === 'Completed') return true;
       if (data?.status === 'Failed') throw new Error('M-Pesa request failed. Please try again.');
       await new Promise((resolve) => window.setTimeout(resolve, 3000));
     }
-    showToast('M-Pesa request is pending. It will update when Safaricom confirms.');
+    return false;
   }
 }
 
 document.querySelector('#deposit-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
+  setWalletFormStatus('Deposit', '');
   const amount = Number(document.querySelector('#deposit-amount').value);
   const phoneNumber = normalizeKenyanPhoneNumber(currentAccount.phone);
   if (!Number.isFinite(amount) || amount <= 0) {
-    showToast('Enter a valid deposit amount in KSh.');
+    setWalletFormStatus('Deposit', 'Enter a valid deposit amount in KSh.', 'error');
     return;
   }
   if (!phoneNumber) {
-    showToast('Update your registered Kenyan mobile number in My account → Profile first.');
+    setWalletFormStatus('Deposit', 'Update your registered Kenyan mobile number in My account → Profile first.', 'error');
     return;
   }
   if (!await addAccountTransaction('Deposit', amount, document.querySelector('#deposit-method').value, phoneNumber)) return;
@@ -3106,20 +3131,21 @@ document.querySelector('#deposit-form').addEventListener('submit', async (event)
 document.querySelector('#withdraw-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
+  setWalletFormStatus('Withdrawal', '');
   const amount = Number(document.querySelector('#withdraw-amount').value);
   const phoneNumber = normalizeKenyanPhoneNumber(currentAccount.phone);
   const balance = Number(currentAccount.balance) || 0;
   if (!Number.isFinite(amount) || amount > balance) {
-    showToast('Enter an amount within your available balance.');
+    setWalletFormStatus('Withdrawal', 'Enter an amount within your available balance.', 'error');
     return;
   }
   const eligibility = getWithdrawalEligibility(amount);
   if (!eligibility.valid) {
-    showToast(eligibility.message);
+    setWalletFormStatus('Withdrawal', eligibility.message, 'error');
     return;
   }
   if (!phoneNumber) {
-    showToast('Update your registered Kenyan mobile number in My account → Profile first.');
+    setWalletFormStatus('Withdrawal', 'Update your registered Kenyan mobile number in My account → Profile first.', 'error');
     return;
   }
   if (!await addAccountTransaction('Withdrawal', amount, document.querySelector('#withdraw-method').value, phoneNumber)) return;
