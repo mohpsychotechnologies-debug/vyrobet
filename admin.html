@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0d0a14">
+    <title>Vyrobet Admin Dashboard</title>
+    <link rel="stylesheet" href="admin.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="supabase-config.js"></script>
+    <script src="admin.js" defer></script>
+  </head>
+  <body>
+    <dialog class="admin-auth-modal" id="admin-auth-modal" aria-labelledby="admin-auth-title">
+      <form class="admin-auth-card" id="admin-auth-form">
+        <img class="admin-brand__logo admin-brand__logo--auth" src="/vyrobet-logo.png" alt="Vyrobet">
+        <p class="admin-eyebrow">SUPABASE ADMIN</p>
+        <h2 id="admin-auth-title">Admin sign in</h2>
+        <p>Sign in with an account marked as admin in Supabase.</p>
+        <label for="admin-auth-email">Email address</label>
+        <input id="admin-auth-email" type="email" autocomplete="email" required>
+        <label for="admin-auth-password">Password</label>
+        <input id="admin-auth-password" type="password" autocomplete="current-password" required>
+        <button class="admin-button admin-button--primary" type="submit">Sign in to admin</button>
+        <span id="admin-auth-status" role="status" aria-live="polite"></span>
+      </form>
+    </dialog>
+    <aside class="admin-sidebar">
+      <a class="admin-brand" href="/admin" aria-label="Vyrobet admin home">
+        <img class="admin-brand__logo" src="/vyrobet-logo.png" alt="">
+        <span class="admin-brand__label">ADMIN</span>
+      </a>
+      <nav class="admin-nav" aria-label="Admin navigation">
+        <button class="admin-nav__item is-active" type="button" data-admin-section="overview"><span>⌂</span> Overview</button>
+        <button class="admin-nav__item" type="button" data-admin-section="sports"><span>◉</span> Sports feed</button>
+        <button class="admin-nav__item" type="button" data-admin-section="users"><span>♙</span> Users</button>
+        <button class="admin-nav__item" type="button" data-admin-section="deposits"><span>↓</span> Deposits</button>
+        <button class="admin-nav__item" type="button" data-admin-section="withdrawals"><span>↑</span> Withdrawals</button>
+        <button class="admin-nav__item" type="button" data-admin-section="bets"><span>▤</span> Bets placed</button>
+        <button class="admin-nav__item" type="button" data-admin-section="vyro-league"><span>◆</span> Vyro League</button>
+        <button class="admin-nav__item" type="button" data-admin-section="jackpots"><span>★</span> Jackpots</button>
+        <button class="admin-nav__item" type="button" data-admin-section="casino"><span>♠</span> Casino</button>
+        <button class="admin-nav__item" type="button" data-admin-section="promotions"><span>◇</span> Promotions</button>
+        <button class="admin-nav__item" type="button" data-admin-section="settings"><span>⚙</span> Settings</button>
+      </nav>
+      <div class="admin-sidebar__footer">
+        <span class="status-dot"></span>
+        <div><strong>Supabase admin</strong><small>Connected to project data</small></div>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <header class="admin-header">
+        <button class="admin-menu" type="button" aria-label="Open admin navigation" aria-expanded="false">☰</button>
+        <div>
+          <p class="admin-eyebrow">VYROBET CONTROL PANEL</p>
+          <h1 id="admin-page-title">Overview</h1>
+        </div>
+        <div class="admin-header__actions">
+          <a class="admin-button admin-button--quiet" href="/" target="_blank" rel="noopener">View site ↗</a>
+          <button class="admin-button admin-button--primary" type="button" data-save-all>Save changes</button>
+        </div>
+      </header>
+
+      <section class="admin-section" data-admin-panel="overview">
+        <div class="admin-welcome">
+          <div>
+            <p class="admin-eyebrow">SYSTEM STATUS</p>
+            <h2>Welcome back, Admin</h2>
+            <p>Manage feeds, fixtures, jackpots, and public-site content from one place.</p>
+          </div>
+          <span class="admin-status"><span class="status-dot"></span> All systems operational</span>
+        </div>
+
+        <div class="admin-metrics">
+          <article class="admin-metric"><span class="admin-metric__icon">◉</span><div><small>Sports feed</small><strong id="sports-feed-count">—</strong><p>Upcoming fixtures</p></div></article>
+          <article class="admin-metric"><span class="admin-metric__icon">★</span><div><small>Jackpot rounds</small><strong>2</strong><p>Daily and weekly</p></div></article>
+          <article class="admin-metric"><span class="admin-metric__icon">◆</span><div><small>Vyro leagues</small><strong>5</strong><p>Custom feed slots</p></div></article>
+          <article class="admin-metric"><span class="admin-metric__icon">♠</span><div><small>Casino providers</small><strong>0</strong><p>Integration pending</p></div></article>
+          <article class="admin-metric"><span class="admin-metric__icon">K</span><div><small>GRA revenue</small><strong id="gra-revenue">—</strong><p>All time · settled stakes less winnings</p></div></article>
+        </div>
+
+        <div class="admin-grid">
+          <article class="admin-card admin-card--wide">
+            <div class="admin-card__heading"><div><p class="admin-eyebrow">QUICK ACTIONS</p><h3>Common admin tasks</h3></div></div>
+            <div class="admin-actions-grid">
+              <button type="button" data-admin-go="sports"><span>↻</span><strong>Refresh sports feed</strong><small>Check the live provider catalog</small></button>
+              <button type="button" data-admin-go="jackpots"><span>★</span><strong>Edit jackpot games</strong><small>Select the next round fixtures</small></button>
+              <button type="button" data-admin-go="vyro-league"><span>◆</span><strong>Update Vyro League</strong><small>Manage custom league content</small></button>
+              <button type="button" data-admin-go="promotions"><span>◇</span><strong>Manage promotions</strong><small>Edit public promotion cards</small></button>
+            </div>
+          </article>
+          <article class="admin-card">
+            <div class="admin-card__heading"><div><p class="admin-eyebrow">ACTIVITY</p><h3>Recent changes</h3></div></div>
+            <div class="admin-activity" id="admin-activity">
+              <p><span>◆</span><strong>Vyro League feed</strong><small>Custom feed is ready for admin content</small></p>
+              <p><span>★</span><strong>Jackpot details</strong><small>Daily and weekly rules configured</small></p>
+              <p><span>◉</span><strong>Sports provider</strong><small>Odibets fixture feed connected</small></p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="admin-section" data-admin-panel="users" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">CUSTOMER DATABASE</p><h2>Users</h2><p>Supabase accounts, balances, profile details, and admin status.</p></div><button class="admin-button admin-button--primary" type="button" data-refresh-admin-data>Refresh users</button></div>
+        <div class="admin-card">
+          <div class="admin-card__heading"><div><p class="admin-eyebrow">REGISTERED USERS</p><h3 id="users-count">0 users</h3></div><input class="admin-search" id="users-search" type="search" placeholder="Search email or name" aria-label="Search users"></div>
+          <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>User</th><th>Email</th><th>Phone</th><th>Balance</th><th>Role</th><th>Updated</th></tr></thead><tbody id="users-table"><tr><td colspan="6">Loading users…</td></tr></tbody></table></div>
+          <nav class="admin-pagination" id="users-pagination" aria-label="User pages" hidden></nav>
+        </div>
+      </section>
+
+      <section class="admin-section" data-admin-panel="deposits" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">MONEY MOVEMENT</p><h2>Deposits</h2><p>Deposit requests recorded in Supabase.</p></div><button class="admin-button admin-button--primary" type="button" data-refresh-admin-data>Refresh deposits</button></div>
+        <div class="admin-metrics admin-metrics--compact"><article class="admin-metric"><span class="admin-metric__icon">↓</span><div><small>Total deposits</small><strong id="deposits-total">KSh 0</strong><p>Completed deposits</p></div></article><article class="admin-metric"><span class="admin-metric__icon">#</span><div><small>Deposit records</small><strong id="deposits-count">0</strong><p>All deposit entries</p></div></article></div>
+        <div class="admin-card"><div class="admin-card__heading"><div><p class="admin-eyebrow">DEPOSIT HISTORY</p><h3>All deposits</h3></div></div><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Date</th><th>User</th><th>Method</th><th>Phone</th><th>Amount</th><th>Status</th></tr></thead><tbody id="deposits-table"><tr><td colspan="6">Loading deposits…</td></tr></tbody></table></div><nav class="admin-pagination" id="deposits-pagination" aria-label="Deposit pages" hidden></nav></div>
+      </section>
+
+      <section class="admin-section" data-admin-panel="withdrawals" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">MONEY MOVEMENT</p><h2>Withdrawals</h2><p>Withdrawal requests recorded in Supabase.</p></div><button class="admin-button admin-button--primary" type="button" data-refresh-admin-data>Refresh withdrawals</button></div>
+        <div class="admin-metrics admin-metrics--compact"><article class="admin-metric"><span class="admin-metric__icon">↑</span><div><small>Total withdrawals</small><strong id="withdrawals-total">KSh 0</strong><p>Recorded requests</p></div></article><article class="admin-metric"><span class="admin-metric__icon">#</span><div><small>Withdrawal records</small><strong id="withdrawals-count">0</strong><p>All withdrawal entries</p></div></article></div>
+        <div class="admin-card"><div class="admin-card__heading"><div><p class="admin-eyebrow">WITHDRAWAL HISTORY</p><h3>All withdrawals</h3></div></div><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Date</th><th>User</th><th>Method</th><th>Phone</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody id="withdrawals-table"><tr><td colspan="7">Loading withdrawals…</td></tr></tbody></table></div><nav class="admin-pagination" id="withdrawals-pagination" aria-label="Withdrawal pages" hidden></nav></div>
+      </section>
+
+      <section class="admin-section" data-admin-panel="bets" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">BETTING ACTIVITY</p><h2>Bets placed</h2><p>Review bets by sportsbook, virtuals, SRL, and jackpot category.</p></div><button class="admin-button admin-button--primary" type="button" data-refresh-admin-data>Refresh bets</button></div>
+        <div class="admin-tabs" role="tablist"><button class="is-active" type="button" data-bet-category="All">All bets</button><button type="button" data-bet-category="Sportsbook">Sportsbook</button><button type="button" data-bet-category="Virtuals">Virtuals</button><button type="button" data-bet-category="SRL">SRL</button><button type="button" data-bet-category="Jackpots">Jackpots</button></div>
+        <div class="admin-metrics admin-metrics--compact"><article class="admin-metric"><span class="admin-metric__icon">▤</span><div><small>Matching bets</small><strong id="bets-count">0</strong><p>Current category</p></div></article><article class="admin-metric"><span class="admin-metric__icon">K</span><div><small>Total stake</small><strong id="bets-stake">KSh 0</strong><p>Filtered bets</p></div></article></div>
+        <div class="admin-card"><div class="admin-card__heading"><div><p class="admin-eyebrow">PLACED BETS</p><h3 id="bets-table-title">All bets</h3></div></div><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Date</th><th>User</th><th>Category</th><th>Market</th><th>Selection</th><th>Stake</th><th>Status</th></tr></thead><tbody id="bets-table"><tr><td colspan="7">Loading bets…</td></tr></tbody></table></div><nav class="admin-pagination" id="bets-pagination" aria-label="Bet pages" hidden></nav></div>
+      </section>
+
+      <section class="admin-section" data-admin-panel="sports" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">FIXTURE DATA</p><h2>Sports feed</h2><p>Monitor the Odibets feed and choose which sports appear in the public sports list.</p></div><button class="admin-button admin-button--primary" type="button" id="refresh-sports-feed">Refresh feed</button></div>
+        <div class="admin-grid admin-grid--two">
+          <article class="admin-card">
+            <div class="admin-card__heading"><div><p class="admin-eyebrow">PROVIDER</p><h3>Odibets API</h3></div><span class="admin-pill" id="provider-status">Checking…</span></div>
+            <dl class="admin-detail-list"><div><dt>Endpoint</dt><dd>/api/catalog</dd></div><div><dt>Sports available</dt><dd id="provider-sports">—</dd></div><div><dt>Upcoming fixtures</dt><dd id="provider-fixtures">—</dd></div><div><dt>Last check</dt><dd id="provider-last-check">—</dd></div></dl>
+          </article>
+          <article class="admin-card">
+            <div class="admin-card__heading"><div><p class="admin-eyebrow">PUBLIC MENU</p><h3>Visible sports</h3></div></div>
+            <div class="admin-check-grid" id="visible-sports">
+              <label><input type="checkbox" value="soccer" checked><span>Soccer</span></label>
+              <label><input type="checkbox" value="basketball" checked><span>Basketball</span></label>
+              <label><input type="checkbox" value="tennis" checked><span>Tennis</span></label>
+              <label><input type="checkbox" value="table-tennis" checked><span>Table Tennis</span></label>
+              <label><input type="checkbox" value="ice-hockey" checked><span>Ice Hockey</span></label>
+              <label><input type="checkbox" value="volleyball" checked><span>Volleyball</span></label>
+              <label><input type="checkbox" value="handball" checked><span>Handball</span></label>
+              <label><input type="checkbox" value="rugby" checked><span>Rugby</span></label>
+              <label><input type="checkbox" value="baseball" checked><span>Baseball</span></label>
+              <label><input type="checkbox" value="cricket" checked><span>Cricket</span></label>
+              <label><input type="checkbox" value="american-football" checked><span>American Football</span></label>
+              <label><input type="checkbox" value="boxing" checked><span>Boxing</span></label>
+              <label><input type="checkbox" value="futsal" checked><span>Futsal</span></label>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="admin-section" data-admin-panel="vyro-league" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">CUSTOM CONTENT</p><h2>Vyro League</h2><p>Prepare custom league feeds and fixtures for the public Vyro League area.</p></div></div>
+        <div class="admin-grid admin-grid--two">
+          <article class="admin-card">
+            <div class="admin-card__heading"><div><p class="admin-eyebrow">FEED SETTINGS</p><h3>League configuration</h3></div></div>
+            <div class="admin-form">
+              <label for="vyro-league-name">Feed name</label><input id="vyro-league-name" value="Vyro League">
+              <label for="vyro-league-source">Feed source</label><select id="vyro-league-source"><option>Admin custom feed</option><option>External API (later)</option></select>
+              <label for="vyro-league-status">Publish status</label><select id="vyro-league-status"><option>Draft</option><option>Published</option></select>
+              <label for="vyro-league-mode">Match mode</label><select id="vyro-league-mode"><option value="50-second-virtual">50-second virtual match (25 seconds per half)</option></select>
+              <label for="vyro-league-rotation">Fixture rotation</label><select id="vyro-league-rotation"><option value="auto">Auto rotate after matches finish</option><option value="fixed">Fixed fixture list</option></select>
+              <label for="vyro-league-category">League to edit</label><select id="vyro-league-category"><option value="english">English League</option><option value="spanish">Spanish League</option><option value="kenyan">Kenyan League</option><option value="italian">Italian League</option><option value="champions">Champions League</option></select>
+              <label for="vyro-league-fixture">Fixture from provider (up to 10 per league)</label><select id="vyro-league-fixture"><option value="">Load fixtures first</option></select>
+              <div class="admin-inline-actions"><button class="admin-button admin-button--quiet" type="button" id="load-vyro-fixtures">Load fixtures</button><button class="admin-button admin-button--primary" type="button" id="add-vyro-fixture">Add selected fixture</button></div>
+              <button class="admin-button admin-button--primary" type="button" data-save-section="vyro-league">Save league settings</button>
+            </div>
+          </article>
+          <article class="admin-card">
+            <div class="admin-card__heading"><div><p class="admin-eyebrow">AVAILABLE LEAGUES</p><h3>Public league slots</h3></div></div>
+            <div class="admin-list" id="vyro-league-slots">
+              <p><span>ENG</span><strong>English League</strong><small>Custom feed slot</small></p>
+              <p><span>ESP</span><strong>Spanish League</strong><small>Custom feed slot</small></p>
+              <p><span>KEN</span><strong>Kenyan League</strong><small>Custom feed slot</small></p>
+              <p><span>ITA</span><strong>Italian League</strong><small>Custom feed slot</small></p>
+              <p><span>UCL</span><strong>Champions League</strong><small>Custom feed slot</small></p>
+            </div>
+            <div class="admin-games-heading">            <strong>Selected league games (up to 10)</strong>
+            <button class="admin-button admin-button--quiet" type="button" id="add-vyro-custom-fixture">+ Add custom fixture</button></div>
+            <div class="admin-games" id="vyro-league-games"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="admin-section" data-admin-panel="jackpots" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">ROUND EDITOR</p><h2>Jackpots</h2><p>Configure daily and weekly jackpot rules, schedule, and admin-selected games.</p></div></div>
+        <div class="admin-tabs" role="tablist"><button class="is-active" type="button" data-jackpot-tab="daily">Daily jackpot</button><button type="button" data-jackpot-tab="weekly">Weekly jackpot</button></div>
+        <article class="admin-card jackpot-editor" data-jackpot-panel="daily">
+          <div class="admin-card__heading"><div><p class="admin-eyebrow">DAILY JACKPOT ROUND</p><h3>Daily jackpot</h3></div><span class="admin-pill">KSh 100,000</span></div>
+          <div class="admin-form admin-form--inline"><label>Winning amount<input id="daily-prize" value="100000"></label><label>Bonus starts at<input id="daily-bonus" type="number" min="1" value="10"></label><label>Stake per entry<input id="daily-stake" value="20"></label><label>First game time<input id="daily-time" type="datetime-local"></label></div>
+          <div class="admin-fixture-picker"><label for="daily-fixture-select">Add Soccer fixtures from a selected date</label><input id="daily-fixture-date" type="date" aria-label="Daily jackpot fixture date"><select id="daily-fixture-select"><option value="">Load Soccer fixtures first</option></select><button class="admin-button admin-button--quiet" type="button" data-load-fixtures="daily">Load Soccer fixtures</button><button class="admin-button admin-button--primary" type="button" data-add-fixture="daily">Add selected fixture</button></div>
+          <div class="admin-games-heading"><strong>Selected games</strong><button class="admin-button admin-button--quiet" type="button" data-add-game="daily">+ Add game</button></div>
+          <div class="admin-games" id="daily-games"></div>
+          <button class="admin-button admin-button--primary" type="button" data-save-jackpot="daily">Save daily jackpot</button>
+        </article>
+        <article class="admin-card jackpot-editor" data-jackpot-panel="weekly" hidden>
+          <div class="admin-card__heading"><div><p class="admin-eyebrow">WEEKLY JACKPOT ROUND</p><h3>Weekly jackpot</h3></div><span class="admin-pill">KSh 500,000</span></div>
+          <div class="admin-form admin-form--inline"><label>Winning amount<input id="weekly-prize" value="500000"></label><label>Bonus starts at<input id="weekly-bonus" type="number" min="1" value="15"></label><label>Stake per entry<input id="weekly-stake" value="49"></label><label>First game time<input id="weekly-time" type="datetime-local"></label></div>
+          <div class="admin-fixture-picker"><label for="weekly-fixture-select">Add Soccer fixtures from a selected date</label><input id="weekly-fixture-date" type="date" aria-label="Weekly jackpot fixture date"><select id="weekly-fixture-select"><option value="">Load Soccer fixtures first</option></select><button class="admin-button admin-button--quiet" type="button" data-load-fixtures="weekly">Load Soccer fixtures</button><button class="admin-button admin-button--primary" type="button" data-add-fixture="weekly">Add selected fixture</button></div>
+          <div class="admin-games-heading"><strong>Selected games</strong><button class="admin-button admin-button--quiet" type="button" data-add-game="weekly">+ Add game</button></div>
+          <div class="admin-games" id="weekly-games"></div>
+          <button class="admin-button admin-button--primary" type="button" data-save-jackpot="weekly">Save weekly jackpot</button>
+        </article>
+      </section>
+
+      <section class="admin-section" data-admin-panel="casino" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">PROVIDER INTEGRATION</p><h2>Casino</h2><p>Reserve provider settings and API configuration for the casino catalogue.</p></div></div>
+        <article class="admin-card">
+          <div class="admin-card__heading"><div><p class="admin-eyebrow">CASINO API</p><h3>Provider configuration</h3></div><span class="admin-pill admin-pill--muted">Not connected</span></div>
+          <div class="admin-form admin-form--inline"><label>Provider name<input id="casino-provider" placeholder="Provider name"></label><label>API endpoint<input id="casino-endpoint" type="url" placeholder="https://api.example.com"></label><label>API key<input id="casino-key" type="password" placeholder="Stored in this browser"></label><label>Environment<select id="casino-environment"><option>Sandbox</option><option>Production</option></select></label></div>
+          <button class="admin-button admin-button--primary" type="button" data-save-section="casino">Save casino settings</button>
+        </article>
+      </section>
+
+      <section class="admin-section" data-admin-panel="promotions" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">PUBLIC CONTENT</p><h2>Promotions</h2><p>Edit the promotion cards shown on the public Promotions tab.</p></div></div>
+        <div class="admin-promotions" id="admin-promotions">
+          <article class="admin-card"><div class="admin-card__heading"><div><p class="admin-eyebrow">PROMOTION 1</p><h3>Matchday spotlight</h3></div><label class="admin-toggle"><input type="checkbox" checked><span></span> Published</label></div><div class="admin-form"><label>Title<input value="Matchday spotlight"></label><label>Description<textarea rows="3">Follow featured fixtures, live scores, and markets from the sports feed.</textarea></label><label>Button label<input value="Explore more"></label></div></article>
+          <article class="admin-card"><div class="admin-card__heading"><div><p class="admin-eyebrow">PROMOTION 2</p><h3>Casino launch zone</h3></div><label class="admin-toggle"><input type="checkbox" checked><span></span> Published</label></div><div class="admin-form"><label>Title<input value="Casino launch zone"></label><label>Description<textarea rows="3">Preview the space reserved for games from a future casino provider API.</textarea></label><label>Button label<input value="Explore more"></label></div></article>
+        </div>
+        <button class="admin-button admin-button--primary" type="button" data-save-section="promotions">Save promotions</button>
+      </section>
+
+      <section class="admin-section" data-admin-panel="settings" hidden>
+        <div class="admin-section-heading"><div><p class="admin-eyebrow">SYSTEM</p><h2>Settings</h2><p>Configure preview behavior and dashboard preferences.</p></div></div>
+        <article class="admin-card">
+          <div class="admin-card__heading"><div><p class="admin-eyebrow">GENERAL</p><h3>Site settings</h3></div></div>
+          <div class="admin-settings">
+            <label><div><strong>Preview mode</strong><small>Keep the public site in preview mode.</small></div><span class="admin-toggle"><input id="setting-demo" type="checkbox" checked><span></span></span></label>
+            <label><div><strong>Live fixture refresh</strong><small>Automatically refresh live fixture counts.</small></div><span class="admin-toggle"><input id="setting-live-refresh" type="checkbox" checked><span></span></span></label>
+            <label><div><strong>Admin data persistence</strong><small>Store dashboard changes in this browser.</small></div><span class="admin-toggle"><input id="setting-persistence" type="checkbox" checked><span></span></span></label>
+          </div>
+          <button class="admin-button admin-button--primary" type="button" data-save-section="settings">Save settings</button>
+        </article>
+      </section>
+    </main>
+
+    <div class="admin-toast" id="admin-toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

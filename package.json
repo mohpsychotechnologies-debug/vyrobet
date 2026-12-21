@@ -1,0 +1,12 @@
+{
+  "name": "vyrobet-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "devDependencies": {
+    "supabase": "^3.7.0"
+  }
+}
