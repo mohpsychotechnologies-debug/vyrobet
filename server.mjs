@@ -67,7 +67,7 @@ const safaricomShortcode = process.env.SAFARICOM_SHORTCODE?.trim()
   || '4123159';
 const safaricomCallbackUrl = process.env.SAFARICOM_CALLBACK_URL?.trim()
   || process.env.MPESA_CALLBACK_URL?.trim()
-  || 'https://vyro-pos.onrender.com/api/pay/callback/c2b';
+  || 'https://vyrobet.onrender.com/api/pay/callback/c2b';
 const safaricomCallbackToken = process.env.SAFARICOM_CALLBACK_TOKEN?.trim() || '';
 const safaricomEnvironment = (process.env.SAFARICOM_ENVIRONMENT?.trim()
   || process.env.MPESA_ENVIRONMENT?.trim()
