@@ -53,6 +53,12 @@ const POLICIES = {
     ['Contact Vyrobet', 'For account, transaction, platform, or policy questions, contact customer care.'],
     ['When contacting support', 'Include your account email and a short description of the issue. Do not send passwords or sensitive authentication details.'],
   ]],
+  'close-account': ['Close Account', 'CLOSE ACCOUNT', [
+    ['Request account closure', 'To permanently close your Vyrobet account, please send an email request to our support team. Include your registered email address and phone number in your message.'],
+    ['Email address', 'Send your account closure request to: admin@vyrosocial.com'],
+    ['Processing time', 'Account closure requests are typically processed within 24-48 hours. Once closed, your account cannot be reopened and any remaining balance will need to be withdrawn before closure.'],
+    ['Before closing', 'Please ensure you have withdrawn any remaining funds from your account. If you have pending bets, wait for them to settle before requesting closure.'],
+  ]],
 };
 
 const kes = (value) => `KSh ${(Number.isFinite(Number(value)) ? Number(value) : 0).toLocaleString('en-KE', { maximumFractionDigits: 2 })}`;
@@ -2419,17 +2425,17 @@ function App() {
         </nav>
         <nav className="footer-links footer-policies" aria-label="Help">
           <strong>HELP</strong>
-          <button type="button" onClick={() => setPolicyModal('customer-care')}>Help centre</button>
+          <button type="button" onClick={() => openPage('account')}>Help centre</button>
           <button type="button" onClick={() => setPolicyModal('customer-care')}>FAQs</button>
           <button type="button" onClick={() => setPolicyModal('customer-care')}>Contact us</button>
-          <button type="button" onClick={() => setPolicyModal('customer-care')}>About us</button>
+          <button type="button" onClick={() => openPage('sports')}>About us</button>
         </nav>
         <nav className="footer-links" aria-label="Legal">
           <strong>LEGAL</strong>
           <button type="button" onClick={() => setPolicyModal('terms')}>Terms & conditions</button>
           <button type="button" onClick={() => setPolicyModal('privacy')}>Privacy policy</button>
           <button type="button" onClick={() => setPolicyModal('responsible')}>Responsible gaming</button>
-          <button type="button" onClick={() => openPage('account')}>Close account</button>
+          <button type="button" onClick={() => setPolicyModal('close-account')}>Close account</button>
         </nav>
         <div className="footer-links footer-support">
           <strong>CONTACT</strong>
@@ -2467,7 +2473,7 @@ function App() {
 
     <Dialog open={resultsModal} onClose={() => setResultsModal(false)} className="live-results-modal" labelledBy="live-results-title"><div className="live-results-modal__panel"><section className="live-results"><div className="live-results__heading"><div><p className="eyebrow eyebrow--small">CONFIRMED FINAL SCORES</p><h3 id="live-results-title">Full-time results</h3></div><div className="live-results__heading-actions"><span className="live-results__count">{liveResults.length || sportsBookResults.length} results</span><button className="live-results-modal__close" type="button" aria-label="Close full-time results" onClick={() => setResultsModal(false)}>×</button></div></div><div className="live-results__controls"><label htmlFor="live-results-day">Results date</label><input id="live-results-day" type="date" value={resultDate} onChange={(event) => setResultDate(event.target.value)} /><button className="live-results__refresh" type="button" disabled={resultLoading} onClick={loadResults}>{resultLoading ? 'Loading…' : 'Load results'}</button></div><p className="live-results__status" role="status" aria-live="polite">{resultStatus}</p><div className="live-results__list" aria-live="polite">{(liveResults.length ? liveResults : sportsBookResults).slice((liveResultPage - 1) * PAGE_SIZE, liveResultPage * PAGE_SIZE).map((result, index) => <article className="live-result" key={`${result.matchId}-${index}`}><div className="live-result__fixture"><strong className="live-result__teams">{result.fixtureName || `${result.homeTeam} vs ${result.awayTeam}`}</strong><span className="live-result__meta">{[result.sportName, result.competitionName, result.startTime].filter(Boolean).join(' · ')}</span></div><strong className="live-result__score">{result.score || 'Score unavailable'}</strong><span className={`live-result__status${result.statusLabel === 'AP' ? ' is-after-penalties' : ''}`}>{result.statusLabel || 'FT'}</span></article>)}{!(liveResults.length || sportsBookResults.length) && <p className="live-results__empty">Choose a date and load provider-confirmed full-time results.</p>}</div><Pagination page={liveResultPage} count={(liveResults.length || sportsBookResults.length)} onChange={setLiveResultPage} label="Full-time result pages" /></section></div></Dialog>
 
-    <Dialog open={policyModal !== ''} onClose={() => setPolicyModal('')} className="policy-modal" labelledBy="policy-modal-title"><div className="policy-modal__panel"><button className="policy-modal__close" type="button" aria-label="Close policy" onClick={() => setPolicyModal('')}>×</button><p className="eyebrow eyebrow--small">{POLICIES[policyModal]?.[1] || 'POLICY'}</p><h2 id="policy-modal-title">{POLICIES[policyModal]?.[0] || 'Policy'}</h2><div className="policy-modal__body">{(POLICIES[policyModal]?.[2] || []).map(([title, copy]) => <section className="policy-modal__section" key={title}><h3>{title}</h3><p>{copy}</p>{title === 'Contact Vyrobet' && <div className="policy-modal__links"><a href="tel:+254112800325">0112-800-325</a><a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a></div>}</section>)}</div></div></Dialog>
+    <Dialog open={policyModal !== ''} onClose={() => setPolicyModal('')} className="policy-modal" labelledBy="policy-modal-title"><div className="policy-modal__panel"><button className="policy-modal__close" type="button" aria-label="Close policy" onClick={() => setPolicyModal('')}>×</button><p className="eyebrow eyebrow--small">{POLICIES[policyModal]?.[1] || 'POLICY'}</p><h2 id="policy-modal-title">{POLICIES[policyModal]?.[0] || 'Policy'}</h2><div className="policy-modal__body">{(POLICIES[policyModal]?.[2] || []).map(([title, copy]) => <section className="policy-modal__section" key={title}><h3>{title}</h3><p>{copy}</p>{title === 'Contact Vyrobet' && <div className="policy-modal__links"><a href="tel:+254112800325">0112-800-325</a><a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a></div>}{title === 'Email address' && <div className="policy-modal__email-highlight"><a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a></div>}</section>)}</div></div></Dialog>
 
     <Dialog open={walletModal === 'actions'} onClose={() => setWalletModal('')} className="wallet-modal" labelledBy="wallet-actions-title"><div className="wallet-modal__panel"><button className="wallet-modal__close" type="button" aria-label="Close wallet actions" onClick={() => setWalletModal('')}>×</button><p className="eyebrow eyebrow--small">WALLET</p><h2 id="wallet-actions-title">Wallet</h2><p className="wallet-modal__intro">Available balance</p><strong className="wallet-modal__balance">{kes(balance)}</strong><div className="wallet-modal__actions"><button className="button button--primary" type="button" onClick={() => setWalletModal('deposit')}>Deposit</button><button className="button button--outline" type="button" onClick={() => setWalletModal('withdraw')}>Withdraw</button></div></div></Dialog>
     <Dialog open={walletModal === 'deposit'} onClose={() => setWalletModal('')} className="wallet-modal" labelledBy="deposit-modal-title">

@@ -826,6 +826,10 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .policy-modal__links { display: flex; flex-wrap: wrap; gap: 9px; }
 .policy-modal__links a { display: inline-flex; min-height: 34px; align-items: center; padding: 0 11px; border: 1px solid #654282; border-radius: 7px; background: #21172d; color: #e4caff; font-size: 10px; font-weight: 700; }
 .policy-modal__links a:hover { border-color: #a45fd1; background: #2b1b3d; color: #fff; }
+.policy-modal__email-highlight { margin-top: 12px; padding: 16px 20px; border: 2px solid var(--green); border-radius: 10px; background: linear-gradient(135deg, rgba(194, 57, 255, 0.15) 0%, rgba(79, 124, 255, 0.1) 100%); text-align: center; }
+.policy-modal__email-highlight a { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border: 1px solid var(--green-bright); border-radius: 8px; background: linear-gradient(135deg, #c239ff 0%, #5984ff 100%); color: white; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 4px 16px rgba(194, 57, 255, 0.4); transition: all .2s ease; }
+.policy-modal__email-highlight a::before { content: '✉'; font-size: 18px; }
+.policy-modal__email-highlight a:hover { transform: translateY(-2px); box-shadow: 0 6px 24px rgba(194, 57, 255, 0.6); background: linear-gradient(135deg, #d757ff 0%, #6b9aff 100%); }
 .wallet-modal { width: min(480px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid #694986; border-radius: 14px; background: linear-gradient(155deg, #21172d, #171220 55%); color: var(--text); box-shadow: 0 24px 80px #000b; overflow-y: auto; }
 .wallet-modal::backdrop { background: rgba(5, 3, 10, .78); backdrop-filter: blur(4px); }
 .wallet-modal__intro { margin: 0 0 18px; color: #bdb1c8; font-size: 12px; line-height: 1.6; }
