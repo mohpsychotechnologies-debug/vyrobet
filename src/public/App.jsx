@@ -18,7 +18,7 @@ import { getRegistrationBonusEligibility } from './registration-bonus.js';
 import { incrementLeaderboardBet, fetchLeaderboard, fetchUserLeaderboardPosition } from '../shared/leaderboard.js';
 
 const RESULTS_URL = '/api/results';
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 15; // Reduced from 20 for faster initial render
 const HISTORY_CACHE_TTL = { live: 30000, results: 60000 };
 const historyCache = { live: new Map(), results: new Map() };
 const DEPOSIT_CONFIRMATION_TIMEOUT_MS = 90000;
@@ -408,7 +408,7 @@ function MarketOdds({ match, category, onPick, picks, virtualKey = '', virtual =
   return <div className="market-list">{renderGroup(markets[primary])}{extras.length > 0 && <details className="more-markets"><summary className="more-markets__summary">Other markets ({extras.length})</summary><div className="more-markets__list">{extras.map(renderGroup)}</div></details>}</div>;
 }
 
-function EventCard({ match, index, sport, picks, onPick, virtual = false, virtualKey = '', virtualState = null, category, oddsChanges = {} }) {
+const EventCard = React.memo(function EventCard({ match, index, sport, picks, onPick, virtual = false, virtualKey = '', virtualState = null, category, oddsChanges = {} }) {
   const matchId = String(match.parent_match_id || match.game_id || `match-${index}`);
   const isAll = sport.id === 'all';
   const sportName = isAll ? String(match.sport_name || 'Sport') : sport.name;
@@ -436,7 +436,7 @@ function EventCard({ match, index, sport, picks, onPick, virtual = false, virtua
     {virtualState?.goal && <div className="virtual-goal-alert" role="status"><strong>GOAL!</strong><span>{virtualState.goal.team}</span></div>}
     <MarketOdds match={marketMatch} category={cardCategory} picks={picks} onPick={onPick} virtualKey={virtualKey} virtual={virtual} bettingOpen={virtualState?.status === 'Upcoming'} oddsChanges={oddsChanges} />
   </article>;
-}
+});
 
 function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance, bonusBalance = 0, useRegistrationBonus = false, setUseRegistrationBonus, busy, onOpen, onShare, className = '', bettingOpen = true }) {
   const odds = picks.reduce((product, pick) => product * Number(pick.odds || 1), 1);
