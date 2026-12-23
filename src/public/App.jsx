@@ -146,6 +146,64 @@ const ABOUT_SECTIONS = [
   { icon: '🤝', title: 'Responsible gaming', body: 'We take responsible gaming seriously. Vyrobet is intended for adults aged 18 and over. We encourage all users to set personal limits, take regular breaks, and reach out for help if betting stops being fun. If you need support, contact us at admin@vyrosocial.com and we will help you manage your account responsibly.' },
   { icon: '📞', title: 'Get in touch', body: 'Have a question, complaint, or suggestion? We want to hear from you. Reach our support team at admin@vyrosocial.com. We aim to respond to all emails within 24 hours. For urgent account issues, include your registered phone number and a clear description of the problem.' },
 ];
+const LEGAL_DATA = [
+  {
+    category: 'Terms & Conditions',
+    icon: '📋',
+    key: 'terms',
+    questions: [
+      { q: 'Who can use Vyrobet?', a: 'Vyrobet is intended for adults aged 18 years and older. By registering an account, you confirm that you are at least 18 years old, legally permitted to participate in online betting in your jurisdiction, and are acting on your own behalf.' },
+      { q: 'How do sportsbook bets work?', a: 'Sportsbook bets are funded from your available cash balance. You select outcomes from available markets, add them to your bet slip, enter a stake, and confirm. Bets are settled once final results are confirmed by our data provider. Supported markets cover football, basketball, tennis, and more.' },
+      { q: 'What is the registration bonus and how does it work?', a: 'New accounts that verify their email via OTP receive a one-time KSh 20 registration bonus credited to the bonus balance. Bonus funds must be used on qualifying sportsbook accumulator bets containing at least 5 different fixtures, each with odds of 2.00 or higher. The bonus stake itself is not returned on wins — only the profit is credited to your cash balance. Bonus funds cannot be withdrawn or used for SRL, virtual, jackpot, or casino bets.' },
+      { q: 'What are the rules around account use?', a: 'You must provide accurate registration details including your real name, email address, and phone number. You may only hold one account. You are responsible for maintaining the security of your login credentials. Contact support immediately at admin@vyrosocial.com if you suspect unauthorised access to your account.' },
+      { q: 'What betting activities are covered by these terms?', a: 'These terms cover all sportsbook bets, SRL (Simulated Reality League) bets, virtual league bets, jackpot entries, and any promotional offers made available on the platform. Casino game previews are for entertainment only and do not involve real-money play unless explicitly stated.' },
+      { q: 'Can Vyrobet suspend or close my account?', a: 'Yes. Vyrobet reserves the right to suspend or permanently close any account that violates these terms, engages in fraudulent activity, attempts to manipulate markets, or misuses promotional offers. We will notify you by email where possible. Any verified balance at the time of closure will be returned to your registered M-Pesa number.' },
+      { q: 'How are disputes handled?', a: 'If you disagree with a bet settlement or account action, contact our support team at admin@vyrosocial.com within 7 days of the event. Include your account email, the bet ID or transaction reference, and a clear description of your dispute. We aim to resolve all disputes within 48 hours.' },
+      { q: 'Can these terms change?', a: 'Vyrobet may update these terms from time to time. We will notify users of material changes by email or via a notice on the platform. Continued use of the platform after changes are published constitutes your acceptance of the updated terms.' },
+    ],
+  },
+  {
+    category: 'Privacy Policy',
+    icon: '🔒',
+    key: 'privacy',
+    questions: [
+      { q: 'What personal information does Vyrobet collect?', a: 'We collect the information you provide when registering: your full name, email address, and phone number. We also collect usage data such as betting activity, transaction history, and device/browser information necessary to operate the platform securely.' },
+      { q: 'Why do you collect my personal information?', a: 'Your information is used to operate your account, process deposits and withdrawals, settle bets, provide customer support, comply with legal obligations, and protect the platform from fraud. We do not use your data for unrelated commercial purposes.' },
+      { q: 'Is my personal information shared with third parties?', a: 'We do not sell your personal data. We share information only with service providers necessary to operate the platform — specifically Supabase for data storage and authentication, our M-Pesa payment integration for transaction processing, and sports data feed providers for odds and results. These providers are bound by confidentiality obligations.' },
+      { q: 'How is my data stored and protected?', a: 'All account and transaction data is stored securely through Supabase with encryption at rest and in transit. Access to your data is restricted to authorised systems and personnel only. We follow industry-standard security practices to prevent unauthorised access, disclosure, or loss.' },
+      { q: 'How long is my data kept?', a: 'We retain your account data for as long as your account is active and for a reasonable period afterwards as required by our legal and operational obligations. Transaction records are kept for financial audit purposes. You may request deletion of your data by emailing admin@vyrosocial.com.' },
+      { q: 'What are my rights over my personal data?', a: 'You have the right to access the personal data we hold about you, request corrections to inaccurate data, and request deletion of your data subject to legal retention requirements. To exercise any of these rights, email admin@vyrosocial.com with your registered email address and the specific request.' },
+      { q: 'Does Vyrobet use cookies?', a: 'Vyrobet uses essential browser storage (including cookies and local storage) to maintain your authentication session, remember preferences, and keep the platform functioning correctly. We do not use advertising cookies or third-party tracking cookies. You can clear browser storage at any time through your browser settings.' },
+    ],
+  },
+  {
+    category: 'Responsible Gaming',
+    icon: '🛡',
+    key: 'responsible',
+    questions: [
+      { q: 'What is responsible gaming?', a: 'Responsible gaming means betting for fun within your means — not as a way to make money or escape problems. It means setting limits on how much you spend and how long you play, taking regular breaks, and stopping when it stops being enjoyable.' },
+      { q: 'Who is Vyrobet for?', a: 'Vyrobet is strictly for adults aged 18 and over. We take age restrictions seriously. If you believe a minor has accessed your account, change your password immediately and contact us at admin@vyrosocial.com. Never share your login details with anyone under 18.' },
+      { q: 'How do I set a deposit limit?', a: 'Currently, deposit limits can be set by contacting our support team at admin@vyrosocial.com. Request a daily, weekly, or monthly deposit cap and we will apply it to your account within 24 hours. We are building self-service limit controls directly into the account settings.' },
+      { q: 'What should I do if gambling is becoming a problem?', a: 'If you are spending more than you can afford, chasing losses, gambling to escape stress, or if people around you are concerned, please stop and seek help. Contact our support team to self-exclude your account. Reach out to a qualified counsellor or a local responsible gambling support service.' },
+      { q: 'What is self-exclusion?', a: 'Self-exclusion means voluntarily blocking yourself from your Vyrobet account for a set period or permanently. To self-exclude, email admin@vyrosocial.com with your registered email and the period you want to be excluded. We will close your account access within 24 hours. Any balance will be returned to your M-Pesa.' },
+      { q: 'What are warning signs of problem gambling?', a: 'Warning signs include: betting more than you planned, borrowing money to bet, lying about your betting, feeling anxious or irritable when not betting, neglecting work, family, or responsibilities due to betting, and chasing losses hoping to win back money. If any of these apply, please seek support.' },
+      { q: 'Where can I get help?', a: 'If you need support, please contact our team at admin@vyrosocial.com and we will help you manage your account responsibly. We also encourage you to speak to a trusted friend, family member, or a qualified professional counsellor who can provide confidential support.' },
+    ],
+  },
+  {
+    category: 'Cookie Policy',
+    icon: '🍪',
+    key: 'cookies',
+    questions: [
+      { q: 'What are cookies and browser storage?', a: 'Cookies are small data files stored in your browser when you visit a website. Browser storage (including localStorage and sessionStorage) works similarly. Vyrobet uses these to keep you signed in, remember your preferences, and ensure the platform works correctly across page loads.' },
+      { q: 'What storage does Vyrobet use?', a: 'Vyrobet uses only essential storage — authentication tokens to keep you signed in, session data to maintain your current activity, and preference data such as your selected sport or display settings. We do not use advertising, analytics, or third-party tracking storage.' },
+      { q: 'Does Vyrobet use third-party cookies?', a: 'No. Vyrobet does not load any third-party advertising networks, social media trackers, or analytics platforms that place their own cookies. The only external requests made by the platform are to our sports data provider for odds and results, and to Supabase for account operations.' },
+      { q: 'Can I clear or disable browser storage?', a: 'Yes. You can clear all browser storage through your browser settings (usually under Privacy or History → Clear browsing data). Note that clearing storage will sign you out of Vyrobet and reset any saved preferences. Some platform features may not work correctly without essential storage enabled.' },
+      { q: 'How do I manage storage on mobile?', a: 'On mobile browsers, go to your browser settings and look for Site settings, Privacy, or Cookies. You can clear data for specific sites or all sites. On iOS Safari, go to Settings → Safari → Clear History and Website Data. On Android Chrome, go to Settings → Privacy → Clear browsing data.' },
+    ],
+  },
+];
+
 const POLICIES = {
   terms: ['Terms & Conditions', 'TERMS & CONDITIONS', [
     ['Sportsbook betting', 'Sportsbook bets use funds in your available balance. Supported markets are settled when final results are available. Virtual leagues, jackpots, promotions, and casino previews may be simulated or unavailable for real-money play.'],
@@ -488,6 +546,8 @@ function App() {
   const [faqOpen, setFaqOpen] = useState(null);
   const [faqSearch, setFaqSearch] = useState('');
   const [helpCategory, setHelpCategory] = useState(0);
+  const [legalCategory, setLegalCategory] = useState(0);
+  const [legalOpen, setLegalOpen] = useState(null);
 
   const [leagueCategory, setLeagueCategory] = useState('srl');
   const [virtualCycle, setVirtualCycle] = useState(0);
@@ -2609,6 +2669,32 @@ function App() {
       </div>
     </section>}
 
+    {page === 'legal' && <section className="info-page">
+      <div className="info-page__hero info-page__hero--legal">
+        <button className="info-page__back" type="button" onClick={() => openPage('sports')}>← Back</button>
+        <h1><span className="info-page__hero-icon">⚖️</span> Legal</h1>
+        <p>Terms, privacy, responsible gaming and cookie policies</p>
+      </div>
+      <div className="info-page__body">
+        <aside className="faq-sidebar">
+          <strong>Sections</strong>
+          {LEGAL_DATA.map((cat, i) => <button key={cat.key} type="button" className={`faq-cat-btn${legalCategory === i ? ' is-active' : ''}`} onClick={() => { setLegalCategory(i); setLegalOpen(null); }}>
+            <span>{cat.icon}</span><span>{cat.category}</span><span className="faq-cat-count">{cat.questions.length}</span>
+          </button>)}
+        </aside>
+        <div className="faq-questions">
+          <div className="faq-cat-heading">
+            <span>{LEGAL_DATA[legalCategory].icon}</span>
+            <h2>{LEGAL_DATA[legalCategory].category}</h2>
+          </div>
+          {LEGAL_DATA[legalCategory].questions.map((item, i) => <details key={i} className="faq-item" open={legalOpen === i} onClick={e => { e.preventDefault(); setLegalOpen(legalOpen === i ? null : i); }}>
+            <summary><span>{item.q}</span><span className="faq-chevron">›</span></summary>
+            <p>{item.a}</p>
+          </details>)}
+        </div>
+      </div>
+    </section>}
+
     <footer id="responsible-play" className={`site-footer${page === 'sports' || page === 'live' ? ' site-footer--hidden-mobile' : ''}`}>
       <div className="footer-main">
         <div className="footer-brand">
@@ -2635,9 +2721,9 @@ function App() {
         </nav>
         <nav className="footer-links" aria-label="Legal">
           <strong>LEGAL</strong>
-          <button type="button" onClick={() => setPolicyModal('terms')}>Terms & conditions</button>
-          <button type="button" onClick={() => setPolicyModal('privacy')}>Privacy policy</button>
-          <button type="button" onClick={() => setPolicyModal('responsible')}>Responsible gaming</button>
+          <button type="button" onClick={() => openPage('legal')}>Terms & conditions</button>
+          <button type="button" onClick={() => openPage('legal')}>Privacy policy</button>
+          <button type="button" onClick={() => openPage('legal')}>Responsible gaming</button>
           <button type="button" onClick={() => setPolicyModal('close-account')}>Close account</button>
         </nav>
         <div className="footer-links footer-support">
