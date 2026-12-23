@@ -2109,7 +2109,7 @@ function App() {
   }, [page, picks.length, mobileSidebar, shouldShowSlip]);
 
   return <>
-    <div className="notice"><span className="notice__dot" aria-hidden="true" /> Sportsbook betting · M-Pesa wallet <a href="#responsible-play">Play responsibly</a></div>
+    <div className="notice"><span className="notice__dot" aria-hidden="true" /> Sportsbook and Casino betting · M-Pesa wallet <a href="#responsible-play">Play responsibly</a></div>
     <header className="site-header">
       <a className="brand" href="#" aria-label="Vyrobet home" onClick={(event) => { event.preventDefault(); openPage('sports'); }}><img className="brand__logo" src="/vyrobet-logo.png" alt="" /></a>
       <nav className={`main-nav${navOpen ? ' is-open' : ''}`} aria-label="Main navigation">
