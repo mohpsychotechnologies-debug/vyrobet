@@ -1252,17 +1252,62 @@ function App() {
     let session;
     try { session = JSON.parse(sessionStorage.getItem(`vyrobet-virtual:${key}`) || 'null'); } catch { session = null; }
     if (!session || !Number.isFinite(session.startedAt) || !Number.isFinite(session.duration) || !session.homeTeam || !session.awayTeam) {
+      // FNV-1a hash of key as seed
       let hash = 2166136261;
       for (const char of key) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
       hash >>>= 0;
-      const outcome = hash % 3;
-      const home = outcome === 0 ? 1 + (hash % 3) : outcome === 1 ? 1 + (hash % 2) : hash % 2;
-      const away = outcome === 0 ? hash % 2 : outcome === 1 ? home : 1 + (hash % 3);
+
+      // Independent PRNG — each call advances state so values are uncorrelated
+      let state = hash;
+      const next = () => {
+        state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+        return (state >>> 0) / 4294967296;
+      };
+
+      // Draw independent random values
+      const r1 = next(); // outcome selector
+      const r2 = next(); // home goals
+      const r3 = next(); // away goals
+      const r4 = next(); // extra variation
+
+      // Realistic score distribution
+      // Outcome: 45% home win, 25% draw, 30% away win
+      const outcome = r1 < 0.45 ? '1' : r1 < 0.70 ? 'X' : '2';
+
+      // Goals: weighted toward low scores (0-3)
+      const goalWeights = [0.20, 0.35, 0.25, 0.12, 0.05, 0.03]; // 0,1,2,3,4,5
+      const pickGoals = (r) => {
+        let cum = 0;
+        for (let g = 0; g < goalWeights.length; g++) {
+          cum += goalWeights[g];
+          if (r < cum) return g;
+        }
+        return 2;
+      };
+
+      let finalHome, finalAway;
+      if (outcome === '1') {
+        finalHome = pickGoals(r2) + 1; // home wins: at least 1
+        finalAway = Math.max(0, Math.min(finalHome - 1, pickGoals(r3)));
+        if (finalAway >= finalHome) finalAway = finalHome - 1;
+      } else if (outcome === 'X') {
+        finalHome = pickGoals(r2);
+        finalAway = finalHome; // draw
+        // Add slight variation so draws aren't always same score
+        const drawGoal = Math.floor(r4 * 4); // 0,1,2,3
+        finalHome = drawGoal;
+        finalAway = drawGoal;
+      } else {
+        finalAway = pickGoals(r3) + 1; // away wins: at least 1
+        finalHome = Math.max(0, Math.min(finalAway - 1, pickGoals(r2)));
+        if (finalHome >= finalAway) finalHome = finalAway - 1;
+      }
+
       session = {
         key, category, cycle, matchId, startedAt: scheduledStartAt, halfDuration: 25000, duration: VIRTUAL_MATCH_DURATION_MS,
         homeTeam: String(match.home_team || 'Home team'), awayTeam: String(match.away_team || 'Away team'),
-        finalHome: home, finalAway: away, goalEvents: createVirtualGoalEvents(home, away, hash),
-        finalOutcome: outcome === 0 ? '1' : outcome === 1 ? 'X' : '2',
+        finalHome, finalAway, goalEvents: createVirtualGoalEvents(finalHome, finalAway, hash),
+        finalOutcome: outcome,
       };
       try { sessionStorage.setItem(`vyrobet-virtual:${key}`, JSON.stringify(session)); } catch { /* Storage is optional. */ }
     }
