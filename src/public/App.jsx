@@ -2026,7 +2026,7 @@ function App() {
                     </span>
                   </div>
                   <div className="leaderboard-table__cell leaderboard-table__cell--user">
-                    <span className="leaderboard-user-email">{maskEmail(entry.profiles?.email)}</span>
+                    <span className="leaderboard-user-email">{maskEmail(entry.user?.email)}</span>
                     {isCurrentUser && <span className="leaderboard-user-badge">You</span>}
                   </div>
                   <div className="leaderboard-table__cell leaderboard-table__cell--bets">

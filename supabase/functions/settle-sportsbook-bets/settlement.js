@@ -62,6 +62,12 @@ function getLegOutcome(leg, result) {
 export function evaluateSportsbookBet(bet, results) {
   const legs = bet?.bet_legs;
   const category = bet?.category || 'Sportsbook';
+  
+  // Handle Jackpots separately
+  if (category === 'Jackpots') {
+    return evaluateJackpotBet(bet, results);
+  }
+  
   if (!['Sportsbook', 'SRL'].includes(category)
     || !Array.isArray(legs)
     || legs.length === 0
@@ -98,5 +104,48 @@ export function evaluateSportsbookBet(bet, results) {
     status: !hasPricedLeg ? 'Cancelled' : hasLostLeg ? 'Lost' : 'Won',
     result: resultDescriptions.join(' | '),
     payoutOdds: hasPricedLeg && !hasLostLeg ? payoutOdds : 1,
+  };
+}
+
+function evaluateJackpotBet(bet, results) {
+  const legs = bet?.bet_legs;
+  const predictions = bet?.predictions;
+  
+  if (!Array.isArray(legs) || !Array.isArray(predictions) || legs.length !== predictions.length || legs.length === 0) {
+    return null;
+  }
+
+  let correctPredictions = 0;
+  const resultDescriptions = [];
+
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i];
+    const prediction = String(predictions[i] || '').trim();
+    
+    const result = findLegResult(leg, results);
+    if (!result) return null; // Not all results available yet
+
+    const homeScore = Number(result.homeScore);
+    const awayScore = Number(result.awayScore);
+    if (!Number.isInteger(homeScore) || !Number.isInteger(awayScore)) return null;
+
+    const matchOutcome = homeScore > awayScore ? '1' : homeScore < awayScore ? '2' : 'X';
+    const isCorrect = prediction === matchOutcome;
+    
+    if (isCorrect) correctPredictions++;
+    resultDescriptions.push(`${leg.home_team} ${result.score} ${leg.away_team} (${matchOutcome})`);
+  }
+
+  // Calculate payout based on correct predictions
+  // Jackpot payout is typically fixed based on the stake, not odds
+  const totalGames = legs.length;
+  const payoutOdds = correctPredictions === totalGames ? 1 : 1; // Will use stake for payout calculation
+  
+  return {
+    status: correctPredictions === totalGames ? 'Won' : 'Lost',
+    result: `${correctPredictions}/${totalGames} correct | ${resultDescriptions.join(' | ')}`,
+    payoutOdds: 1, // Jackpots use fixed prize pools, not odds-based payouts
+  };
+}
   };
 }

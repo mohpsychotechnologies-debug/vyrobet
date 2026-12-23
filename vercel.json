@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/settle-leaderboard",
+      "schedule": "30 0 * * 1"
+    }
+  ]
+}

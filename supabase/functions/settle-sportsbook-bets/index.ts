@@ -24,8 +24,10 @@ type ProviderPayload = {
 
 type PendingBet = {
   id: number | string;
-  category: 'Sportsbook' | 'SRL';
+  category: 'Sportsbook' | 'SRL' | 'Jackpots';
   bet_legs: Array<Record<string, unknown>>;
+  predictions?: string[];
+  virtual_match_keys?: string[];
 };
 
 type BetSettlement = {
@@ -179,8 +181,8 @@ async function fetchPendingBets(supabaseUrl: string, serviceRoleKey: string): Pr
   const bets: PendingBet[] = [];
   for (let offset = 0; ; offset += pageSize) {
     const url = new URL('/rest/v1/bets', supabaseUrl);
-    url.searchParams.set('select', 'id,category,bet_legs');
-    url.searchParams.set('category', 'in.(Sportsbook,SRL)');
+    url.searchParams.set('select', 'id,category,bet_legs,predictions,virtual_match_keys');
+    url.searchParams.set('category', 'in.(Sportsbook,SRL,Jackpots)');
     url.searchParams.set('status', 'eq.Pending');
     url.searchParams.set('order', 'created_at.asc');
     const response = await fetch(url, {
@@ -209,7 +211,7 @@ function isPendingBet(value: unknown): value is PendingBet {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Record<string, unknown>;
   return (typeof candidate.id === 'number' || typeof candidate.id === 'string')
-    && (candidate.category === 'Sportsbook' || candidate.category === 'SRL')
+    && (candidate.category === 'Sportsbook' || candidate.category === 'SRL' || candidate.category === 'Jackpots')
     && Array.isArray(candidate.bet_legs)
     && candidate.bet_legs.every((leg) => Boolean(leg && typeof leg === 'object'));
 }
@@ -259,11 +261,11 @@ Deno.serve(async (request) => {
     return jsonResponse(500, { error: 'Settlement service is not configured.' });
   }
 
-  console.info('Scheduled sportsbook and SRL settlement invocation started.');
+  console.info('Scheduled sportsbook, SRL, and jackpot settlement invocation started.');
   try {
     const pendingBets = await fetchPendingBets(supabaseUrl, serviceRoleKey);
     if (!pendingBets.length) {
-      console.info('No pending sportsbook or SRL bets found.');
+      console.info('No pending sportsbook, SRL, or jackpot bets found.');
       return jsonResponse(200, { pending: 0, settled: 0, unresolved: 0 });
     }
 
@@ -288,10 +290,10 @@ Deno.serve(async (request) => {
       settled,
       unresolved,
     };
-    console.info('Scheduled sportsbook and SRL settlement completed.', summary);
+    console.info('Scheduled sportsbook, SRL, and jackpot settlement completed.', summary);
     return jsonResponse(200, summary);
   } catch (error) {
-    console.error('Scheduled sportsbook and SRL settlement failed:', error);
-    return jsonResponse(500, { error: 'Scheduled sportsbook settlement failed.' });
+    console.error('Scheduled sportsbook, SRL, and jackpot settlement failed:', error);
+    return jsonResponse(500, { error: 'Scheduled bet settlement failed.' });
   }
 });

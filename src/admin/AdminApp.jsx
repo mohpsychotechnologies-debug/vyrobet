@@ -351,6 +351,35 @@ export default function AdminApp() {
     }
     setSaveBusy(true);
     try {
+      // Archive the current round before overwriting it, if the games have changed.
+      try {
+        const { data: currentRow } = await supabase.from('admin_settings').select('value').eq('key', 'jackpots').maybeSingle();
+        const { data: historyRow } = await supabase.from('admin_settings').select('value').eq('key', 'jackpot_history').maybeSingle();
+        const existing = currentRow?.value || {};
+        const history = Array.isArray(historyRow?.value) ? historyRow.value : [];
+        for (const type of ['daily', 'weekly']) {
+          const prev = existing[type];
+          const next = nextState[type];
+          if (!prev || !Array.isArray(prev.games) || !prev.games.length) continue;
+          const prevIds = prev.games.map((g) => String(g.fixture?.parent_match_id || g.fixture?.game_id || g.match_id || '')).filter(Boolean).join(',');
+          const nextIds = (next?.games || []).map((g) => String(g.fixture?.parent_match_id || g.fixture?.game_id || g.match_id || '')).filter(Boolean).join(',');
+          if (prevIds && prevIds !== nextIds) {
+            const roundDate = prev.games[0]?.fixture?.start_time || prev.games[0]?.time || '';
+            const dateStr = String(roundDate).slice(0, 10) || new Date().toISOString().slice(0, 10);
+            const alreadyArchived = history.some((h) => h.type === type && h.date === dateStr && h.games?.length === prev.games.length);
+            if (!alreadyArchived) {
+              history.unshift({ type, date: dateStr, prize: prev.prize, bonus: prev.bonus, stake: prev.stake, games: prev.games });
+              if (history.length > 60) history.length = 60;
+            }
+          }
+        }
+        if (history.length) {
+          await supabase.from('admin_settings').upsert([{ key: 'jackpot_history', value: history, updated_by: adminUser.id }]);
+        }
+      } catch (archiveError) {
+        console.warn('Unable to archive jackpot history:', archiveError);
+      }
+
       const settingsRows = [
         { key: 'jackpots', value: { daily: nextState.daily, weekly: nextState.weekly }, updated_by: adminUser.id },
         { key: 'vyro_league', value: {

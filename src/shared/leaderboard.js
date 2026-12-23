@@ -45,7 +45,7 @@ export async function fetchLeaderboard() {
       .from('leaderboard_entries')
       .select(`
         *,
-        profiles:user_id (email)
+        user:user_id (email)
       `)
       .eq('week_id', currentWeek.id)
       .order('bet_count', { ascending: false })
