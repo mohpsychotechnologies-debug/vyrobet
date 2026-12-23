@@ -28,6 +28,124 @@ const SPORTS_ICONS = {
   'ice-hockey': '⌑', volleyball: '◈', handball: '◉', rugby: '◈',
   baseball: '⚾', cricket: '◈', 'american-football': '◉', boxing: '◈', futsal: '⚽',
 };
+const FAQ_DATA = [
+  {
+    category: 'Account',
+    icon: '🛡',
+    questions: [
+      { q: 'How do I create an account?', a: 'Click "Join now" at the top of the page. Enter your full name, email address, phone number, and a password. Verify your email via the OTP sent to your inbox. Once verified, your account is ready to use.' },
+      { q: 'I forgot my password. How can I reset it?', a: 'On the sign-in screen, click "Forgot password". Enter your registered email address and we will send you a reset link. Follow the link to set a new password. If you do not receive the email, check your spam folder or contact support at admin@vyrosocial.com.' },
+      { q: 'Can I change my phone number?', a: 'Yes. Go to My Account → Profile and update your phone number. Your phone number is used as your M-Pesa account reference, so ensure it matches your registered M-Pesa number before making any deposits or withdrawals.' },
+      { q: 'Why is my account suspended?', a: 'Accounts may be suspended for violations of our terms of use, suspicious activity, or at your own request. Contact our support team at admin@vyrosocial.com with your registered email address for clarification and reinstatement assistance.' },
+      { q: 'How do I close my account?', a: 'Send an email to admin@vyrosocial.com with your registered email address and phone number, requesting account closure. Withdraw any remaining balance before submitting the request. Accounts are typically closed within 24–48 hours.' },
+    ],
+  },
+  {
+    category: 'Deposits',
+    icon: '💳',
+    questions: [
+      { q: 'How do I deposit money?', a: 'Click the "+" button on the balance display or go to My Account → Wallet → Deposit. Enter the amount and tap "Send STK Push". An M-Pesa prompt will appear on your phone. Enter your M-Pesa PIN to complete the deposit. Funds reflect instantly.' },
+      { q: 'What is the minimum deposit?', a: 'The minimum deposit amount is KSh 1. There is no maximum deposit limit, though your M-Pesa wallet limits may apply.' },
+      { q: 'My deposit was deducted from M-Pesa but not reflected on Vyrobet. What do I do?', a: 'Wait up to 5 minutes for the transaction to reflect. If it still has not appeared, go to My Account → Wallet → Report deposit and submit your M-Pesa transaction receipt (Mpesa message code starting with a letter e.g. RGH12345ABC). Our team will verify and credit your account manually.' },
+      { q: 'Can I deposit via Paybill?', a: 'Yes. Go to M-Pesa → Lipa na M-Pesa → Paybill. Enter Paybill number 4123159 and your registered phone number as the account number. Enter the amount and confirm with your M-Pesa PIN.' },
+      { q: 'How long does a deposit take?', a: 'STK Push deposits reflect instantly once you confirm with your M-Pesa PIN. Paybill deposits may take 1–5 minutes. If your deposit does not reflect after 10 minutes, report it through the deposit support form.' },
+    ],
+  },
+  {
+    category: 'Withdrawals',
+    icon: '💸',
+    questions: [
+      { q: 'How do I withdraw my winnings?', a: 'Go to My Account → Wallet → Withdraw. Enter the amount you wish to withdraw. Funds are sent directly to your registered M-Pesa number. Ensure your profile phone number matches your M-Pesa number.' },
+      { q: 'What is the minimum withdrawal amount?', a: 'The minimum withdrawal amount is KSh 50. Withdrawals below this amount are not processed.' },
+      { q: 'How long does a withdrawal take?', a: 'Withdrawals are processed instantly in most cases. During peak hours or system maintenance, it may take up to 30 minutes. If your withdrawal has not arrived after 1 hour, contact support at admin@vyrosocial.com.' },
+      { q: 'Why was my withdrawal rejected?', a: 'Withdrawals may be rejected if your registered phone number does not match your M-Pesa number, your account balance is insufficient, or if there is a pending verification on your account. Update your phone number in your profile and try again, or contact support.' },
+      { q: 'Can I withdraw my registration bonus?', a: 'No. The KSh 20 registration bonus can only be used to place qualifying bets. Winnings from bonus bets are credited to your cash balance and can be withdrawn. The bonus stake itself is never returned.' },
+    ],
+  },
+  {
+    category: 'Betting',
+    icon: '🎯',
+    questions: [
+      { q: 'How do I place a bet?', a: 'Browse sports events and click on any odds to add a selection to your bet slip. You can add multiple selections for an accumulator. Enter your stake amount in the bet slip and click "Place bet". Confirm your M-Pesa balance is sufficient before placing.' },
+      { q: 'What is the minimum bet stake?', a: 'The minimum stake per bet is KSh 1.' },
+      { q: 'Can I cancel a bet after placing it?', a: 'Bets can only be cancelled before the first event in your bet slip has started. Go to My Account → My Bets, find your pending bet and tap "Cancel" if the option is available. Once a match kicks off, the bet cannot be cancelled.' },
+      { q: 'What happens if a match is postponed or cancelled?', a: 'If a match in your bet slip is postponed, cancelled, or voided by the provider, that selection is removed from your slip. If it was a single bet, the stake is refunded to your balance. For accumulators, the remaining selections stand and odds are recalculated.' },
+      { q: 'What are accumulator bets?', a: 'An accumulator (or multi-bet) combines two or more selections into one bet. All selections must win for the bet to pay out. The more selections you add, the higher the potential return. Your total odds are multiplied across all selections.' },
+      { q: 'When are bets settled?', a: 'Sportsbook bets are settled as soon as the final result is confirmed by our data provider. This typically happens within minutes of the final whistle. Virtual and SRL bets are settled at the end of each simulated match cycle.' },
+    ],
+  },
+  {
+    category: 'Bonuses',
+    icon: '🎁',
+    questions: [
+      { q: 'What is the registration bonus?', a: 'New accounts that verify their email via OTP receive a one-time KSh 20 registration bonus. The bonus is credited to your bonus balance and can be used on qualifying sportsbook accumulator bets.' },
+      { q: 'How do I use the registration bonus?', a: 'On the bet slip, check the "Use registration bonus" option. Your bet must include at least 5 different sportsbook fixtures with odds of 2.00 or higher on every selection. The entire stake must come from the bonus balance.' },
+      { q: 'Can I combine cash and bonus in one bet?', a: 'No. A bet must be funded entirely from either your cash balance or your bonus balance. You cannot mix the two in a single bet.' },
+      { q: 'Do bonuses expire?', a: 'The registration bonus does not have a fixed expiry date, but it is a one-time offer only available to new accounts. We may introduce time-limited promotional bonuses from time to time — check the Promotions page for current offers.' },
+    ],
+  },
+  {
+    category: 'Security',
+    icon: '🔒',
+    questions: [
+      { q: 'How do I keep my account secure?', a: 'Use a strong, unique password for your Vyrobet account. Never share your login credentials or M-Pesa PIN with anyone. Always sign out when using a shared device. Enable email notifications so you are alerted to any account activity.' },
+      { q: 'I think someone accessed my account without my permission. What should I do?', a: 'Change your password immediately from the sign-in screen using "Forgot password". Then contact our support team at admin@vyrosocial.com with your registered email and a description of the suspicious activity. We will review your account access logs.' },
+      { q: 'Is my personal information safe?', a: 'Yes. Vyrobet stores all account and transaction data securely through Supabase. We do not sell or share your personal information with third parties. All data transmissions are encrypted. See our Privacy Policy for full details.' },
+      { q: 'What should I do if I receive a suspicious message claiming to be from Vyrobet?', a: 'Vyrobet will never ask for your password or M-Pesa PIN via SMS, email, or phone call. If you receive such a message, do not respond or click any links. Report it to admin@vyrosocial.com immediately.' },
+    ],
+  },
+];
+
+const HELP_ARTICLES = [
+  {
+    category: 'Getting Started',
+    icon: '🚀',
+    articles: [
+      { title: 'Creating your Vyrobet account', body: 'Visit vyrobet and click "Join now". Fill in your full name, email address, phone number, and password. Check your email for an OTP verification code, enter it to confirm your account, and you are ready to start betting. Your KSh 20 registration bonus is credited automatically after verification.' },
+      { title: 'Navigating the platform', body: 'The top navigation bar gives you access to Sports, Live betting, Casino, Vyro League, Jackpots, Leaderboard, and Promotions. Your balance and wallet controls are in the top-right corner. On mobile, use the bottom navigation bar for quick access to key sections.' },
+      { title: 'Setting up your M-Pesa wallet', body: 'Your Vyrobet wallet is linked to your registered phone number. Go to My Account → Profile and ensure your phone number matches your M-Pesa registered number exactly (including country code format). This is required for deposits and withdrawals to work correctly.' },
+    ],
+  },
+  {
+    category: 'Deposits & Withdrawals',
+    icon: '💰',
+    articles: [
+      { title: 'How to deposit via STK Push', body: 'Click the "+" icon on your balance display or go to My Account → Wallet → Deposit. Enter your desired amount and tap "Send STK Push". You will receive a prompt on your phone — enter your M-Pesa PIN to confirm. Funds reflect in your Vyrobet balance instantly.' },
+      { title: 'How to deposit via Paybill', body: 'Open M-Pesa on your phone and select Lipa na M-Pesa → Pay Bill. Enter Business Number: 4123159. For Account Number, enter your registered phone number. Enter the amount and confirm with your M-Pesa PIN. Paybill deposits may take 1–5 minutes to reflect.' },
+      { title: 'How to withdraw your funds', body: 'Go to My Account → Wallet → Withdraw. Enter the amount (minimum KSh 50) and confirm. Funds are sent directly to your registered M-Pesa number. Withdrawals are usually instant but may take up to 30 minutes during peak hours.' },
+      { title: 'Reporting a missing deposit', body: 'If your deposit was deducted from M-Pesa but not credited to Vyrobet, go to My Account → Wallet → Report deposit. Enter your M-Pesa transaction code (e.g. RGH12345ABC) and submit the form. Our team reviews and resolves reports within 24 hours.' },
+    ],
+  },
+  {
+    category: 'Betting Guide',
+    icon: '🏆',
+    articles: [
+      { title: 'How to place a single bet', body: 'Go to Sports or Live and browse events. Click on any odds value to add it to your bet slip on the right. Enter your stake amount in the slip and click "Place bet". The potential return is shown before you confirm.' },
+      { title: 'How to place an accumulator', body: 'Add multiple selections from different events to your bet slip by clicking their odds. Each selection stacks onto the slip. Enter one combined stake. All selections must win for the accumulator to pay out. Odds are multiplied together for the total return.' },
+      { title: 'Understanding odds', body: 'Odds represent the payout multiplier for a winning bet. For example, odds of 3.50 on a KSh 100 stake return KSh 350 (including your original stake). Higher odds mean a less likely outcome but a bigger payout. Odds update in real time for live events.' },
+      { title: 'Live betting', body: 'Visit the Live section to bet on matches that are already in progress. Live odds change rapidly based on match events. Add selections to your slip and place bets as usual. Only selections from live events appear in the Live section.' },
+    ],
+  },
+  {
+    category: 'Account & Security',
+    icon: '🔐',
+    articles: [
+      { title: 'Resetting your password', body: 'On the sign-in screen, click "Forgot password" and enter your registered email. You will receive a reset link by email. Click the link, enter your new password, and confirm. If you do not receive the email within a few minutes, check your spam folder.' },
+      { title: 'Updating your profile', body: 'Go to My Account → Profile to update your name, phone number, and other details. Keeping your phone number accurate is especially important for M-Pesa transactions. Save changes and they take effect immediately.' },
+      { title: 'Account security best practices', body: 'Use a strong password that is unique to Vyrobet. Never share your credentials. Always sign out on shared devices. Vyrobet will never ask for your M-Pesa PIN or password by phone, SMS, or email. Report any suspicious contact to admin@vyrosocial.com.' },
+    ],
+  },
+];
+
+const ABOUT_SECTIONS = [
+  { icon: '🏠', title: 'Who we are', body: 'Vyrobet is Kenya\'s modern sports betting and casino platform built for speed, transparency, and ease of use. We combine sportsbook betting, live games, virtual leagues, jackpots, and casino previews in one clean, mobile-friendly experience. Our platform is designed with the Kenyan bettor in mind — fast M-Pesa payments, real-time odds, and a straightforward interface that works on any device.' },
+  { icon: '🎯', title: 'Our mission', body: 'Our mission is simple: give every bettor in Kenya access to a fair, fast, and enjoyable betting experience. We believe betting should be easy to understand, transparent in its rules, and rewarding for those who engage with it responsibly. We are committed to providing competitive odds, instant payouts, and genuine customer support.' },
+  { icon: '⚡', title: 'What makes us different', body: 'Vyrobet was built from the ground up for the Kenyan market. We support instant M-Pesa STK Push deposits and withdrawals — no waiting, no manual steps. Our sports feed covers hundreds of markets across football, basketball, tennis, and more. The Vyro League offers simulated reality league games around the clock, so there is always something to bet on.' },
+  { icon: '🛡', title: 'Our commitment to fair play', body: 'Every bet placed on Vyrobet is processed transparently and settled based on verified results from our data provider. We do not manipulate odds after a bet is placed. All account transactions are logged and auditable through your account history. If you ever dispute a result or transaction, our support team is available to review.' },
+  { icon: '📱', title: 'Platform & technology', body: 'Vyrobet is a progressive web app — it works in your browser and can be installed on your phone\'s home screen for instant access, with no app store download needed. We use Supabase for secure data storage, real-time odds from licensed data providers, and M-Pesa Daraja API for seamless mobile money integration.' },
+  { icon: '🤝', title: 'Responsible gaming', body: 'We take responsible gaming seriously. Vyrobet is intended for adults aged 18 and over. We encourage all users to set personal limits, take regular breaks, and reach out for help if betting stops being fun. If you need support, contact us at admin@vyrosocial.com and we will help you manage your account responsibly.' },
+  { icon: '📞', title: 'Get in touch', body: 'Have a question, complaint, or suggestion? We want to hear from you. Reach our support team at admin@vyrosocial.com. We aim to respond to all emails within 24 hours. For urgent account issues, include your registered phone number and a clear description of the problem.' },
+];
 const POLICIES = {
   terms: ['Terms & Conditions', 'TERMS & CONDITIONS', [
     ['Sportsbook betting', 'Sportsbook bets use funds in your available balance. Supported markets are settled when final results are available. Virtual leagues, jackpots, promotions, and casino previews may be simulated or unavailable for real-money play.'],
@@ -366,6 +484,10 @@ function App() {
   const [leaderboardWeek, setLeaderboardWeek] = useState(null);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [userPosition, setUserPosition] = useState(null);
+  const [faqCategory, setFaqCategory] = useState(0);
+  const [faqOpen, setFaqOpen] = useState(null);
+  const [faqSearch, setFaqSearch] = useState('');
+  const [helpCategory, setHelpCategory] = useState(0);
 
   const [leagueCategory, setLeagueCategory] = useState('srl');
   const [virtualCycle, setVirtualCycle] = useState(0);
@@ -2406,6 +2528,87 @@ function App() {
 
     {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} />}
 
+    {page === 'faq' && <section className="info-page">
+      <div className="info-page__hero">
+        <button className="info-page__back" type="button" onClick={() => openPage('sports')}>← Back</button>
+        <h1><span className="info-page__hero-icon">❓</span> Frequently Asked Questions</h1>
+        <p>Find answers to common questions</p>
+        <input className="faq-search" type="search" placeholder="Search for answers…" value={faqSearch} onChange={e => { setFaqSearch(e.target.value); setFaqCategory(0); setFaqOpen(null); }} />
+      </div>
+      <div className="info-page__body">
+        {faqSearch.trim() === '' && <aside className="faq-sidebar">
+          <strong>Categories</strong>
+          {FAQ_DATA.map((cat, i) => <button key={cat.category} type="button" className={`faq-cat-btn${faqCategory === i ? ' is-active' : ''}`} onClick={() => { setFaqCategory(i); setFaqOpen(null); }}>
+            <span>{cat.icon}</span><span>{cat.category}</span><span className="faq-cat-count">{cat.questions.length}</span>
+          </button>)}
+        </aside>}
+        <div className="faq-questions">
+          {faqSearch.trim() !== '' ? (() => {
+            const q = faqSearch.toLowerCase();
+            const results = FAQ_DATA.flatMap(cat => cat.questions.filter(item => item.q.toLowerCase().includes(q) || item.a.toLowerCase().includes(q)).map(item => ({ ...item, category: cat.category })));
+            return results.length === 0
+              ? <p className="faq-empty">No results found for "{faqSearch}". Try a different search term or browse categories.</p>
+              : results.map((item, i) => <details key={i} className="faq-item" open={faqOpen === `search-${i}`} onClick={e => { e.preventDefault(); setFaqOpen(faqOpen === `search-${i}` ? null : `search-${i}`); }}>
+                  <summary><span>{item.q}</span><span className="faq-item__cat">{item.category}</span><span className="faq-chevron">›</span></summary>
+                  <p>{item.a}</p>
+                </details>);
+          })() : <>
+            <div className="faq-cat-heading"><span>{FAQ_DATA[faqCategory].icon}</span><h2>{FAQ_DATA[faqCategory].category}</h2></div>
+            {FAQ_DATA[faqCategory].questions.map((item, i) => <details key={i} className="faq-item" open={faqOpen === i} onClick={e => { e.preventDefault(); setFaqOpen(faqOpen === i ? null : i); }}>
+              <summary><span>{item.q}</span><span className="faq-chevron">›</span></summary>
+              <p>{item.a}</p>
+            </details>)}
+          </>}
+        </div>
+      </div>
+    </section>}
+
+    {page === 'help' && <section className="info-page">
+      <div className="info-page__hero">
+        <button className="info-page__back" type="button" onClick={() => openPage('sports')}>← Back</button>
+        <h1><span className="info-page__hero-icon">🛟</span> Help Centre</h1>
+        <p>Step-by-step guides for everything on Vyrobet</p>
+      </div>
+      <div className="info-page__body">
+        <aside className="faq-sidebar">
+          <strong>Topics</strong>
+          {HELP_ARTICLES.map((cat, i) => <button key={cat.category} type="button" className={`faq-cat-btn${helpCategory === i ? ' is-active' : ''}`} onClick={() => setHelpCategory(i)}>
+            <span>{cat.icon}</span><span>{cat.category}</span><span className="faq-cat-count">{cat.articles.length}</span>
+          </button>)}
+        </aside>
+        <div className="faq-questions">
+          <div className="faq-cat-heading"><span>{HELP_ARTICLES[helpCategory].icon}</span><h2>{HELP_ARTICLES[helpCategory].category}</h2></div>
+          {HELP_ARTICLES[helpCategory].articles.map((item, i) => <details key={i} className="faq-item" open={faqOpen === `help-${i}`} onClick={e => { e.preventDefault(); setFaqOpen(faqOpen === `help-${i}` ? null : `help-${i}`); }}>
+            <summary><span>{item.title}</span><span className="faq-chevron">›</span></summary>
+            <p>{item.body}</p>
+          </details>)}
+        </div>
+      </div>
+    </section>}
+
+    {page === 'about' && <section className="info-page info-page--about">
+      <div className="info-page__hero info-page__hero--about">
+        <button className="info-page__back" type="button" onClick={() => openPage('sports')}>← Back</button>
+        <h1><span className="info-page__hero-icon">🏠</span> About Vyrobet</h1>
+        <p>Kenya's modern sports betting and casino platform</p>
+      </div>
+      <div className="about-grid">
+        {ABOUT_SECTIONS.map((s, i) => <div key={i} className="about-card">
+          <span className="about-card__icon">{s.icon}</span>
+          <h3>{s.title}</h3>
+          <p>{s.body}</p>
+        </div>)}
+      </div>
+      <div className="about-cta">
+        <strong>Ready to get started?</strong>
+        <p>Join thousands of Kenyans already betting on Vyrobet.</p>
+        <div className="about-cta__actions">
+          <button className="button button--primary button--large" type="button" onClick={() => setAuthModal('join')}>Create account</button>
+          <button className="button button--outline button--large" type="button" onClick={() => setPolicyModal('customer-care')}>Contact support</button>
+        </div>
+      </div>
+    </section>}
+
     <footer id="responsible-play" className={`site-footer${page === 'sports' || page === 'live' ? ' site-footer--hidden-mobile' : ''}`}>
       <div className="footer-main">
         <div className="footer-brand">
@@ -2425,10 +2628,10 @@ function App() {
         </nav>
         <nav className="footer-links footer-policies" aria-label="Help">
           <strong>HELP</strong>
-          <button type="button" onClick={() => openPage('account')}>Help centre</button>
-          <button type="button" onClick={() => setPolicyModal('customer-care')}>FAQs</button>
+          <button type="button" onClick={() => openPage('help')}>Help centre</button>
+          <button type="button" onClick={() => openPage('faq')}>FAQs</button>
           <button type="button" onClick={() => setPolicyModal('customer-care')}>Contact us</button>
-          <button type="button" onClick={() => openPage('sports')}>About us</button>
+          <button type="button" onClick={() => openPage('about')}>About us</button>
         </nav>
         <nav className="footer-links" aria-label="Legal">
           <strong>LEGAL</strong>
@@ -2445,7 +2648,7 @@ function App() {
           </div>
           <div className="footer-contact-item">
             <span className="footer-contact-icon">✉</span>
-            <a href="mailto:admin@vyrosocial.com">support@safibets.com</a>
+            <a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a>
           </div>
           <div className="footer-contact-item">
             <span className="footer-contact-icon">📍</span>
