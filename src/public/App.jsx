@@ -705,6 +705,24 @@ function App() {
     let alive = true;
     const controller = new AbortController();
     setCatalogReady(false);
+    
+    // Try to load from cache first for instant display
+    const cacheKey = day ? `vyrobet-catalog:${day}` : 'vyrobet-catalog:today';
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const payload = JSON.parse(cached);
+        const cacheAge = Date.now() - (payload.cachedAt || 0);
+        // Use cache if less than 5 minutes old
+        if (cacheAge < 300000 && Array.isArray(payload.sports)) {
+          setCatalog(payload.sports);
+          setSportId((current) => payload.sports.some((sport) => String(sport.id) === String(current)) ? current : '');
+          if (Array.isArray(payload.fixture_days)) setFixtureDays(payload.fixture_days);
+          setCatalogReady(true);
+        }
+      }
+    } catch (e) { /* ignore cache errors */ }
+    
     const url = day ? `/api/catalog?day=${encodeURIComponent(day)}` : '/api/catalog';
     fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal })
       .then(async (response) => {
@@ -715,6 +733,12 @@ function App() {
       }).then((payload) => {
         if (!alive) return;
         const sports = payload.sports;
+        
+        // Cache the result
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify({ ...payload, cachedAt: Date.now() }));
+        } catch (e) { /* ignore storage errors */ }
+        
         setCatalog(sports);
         setSportId((current) => sports.some((sport) => String(sport.id) === String(current)) ? current : '');
         setCompetitionId('all');
@@ -2350,8 +2374,8 @@ function App() {
           </div>
         </div>
         {page === 'live' && <div className="live-results-shortcut-row"><button className="live-results-shortcut" type="button" aria-controls="live-results" onClick={() => { setResultsModal(true); setResultDate((value) => value || providerDay()); }}>{'Full-time results'}<span className="live-results-shortcut__count">{sportsBookResults.length}</span><span aria-hidden="true">↓</span></button></div>}
-        <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>
         <div className="event-list" aria-busy={eventsLoading} onScroll={loadMoreFixtures}>{eventsLoading ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>) : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} oddsChanges={oddsChanges} />)}{!eventsLoading && fixtureLimit < visibleMatches.length && <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>}</div>
+        <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>
         <p className="preview-disclaimer">Place sportsbook bets using your account balance. Supported markets are settled automatically when final results are available.</p>
       </div>
       {account.signedIn
