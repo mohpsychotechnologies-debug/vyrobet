@@ -456,7 +456,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .promotion-card__description { min-height: 32px; margin: 0; color: #a79bb5; font-size: 10px; line-height: 1.6; }
 .promotion-card__button { width: 100%; min-height: 33px; margin-top: 12px; font-size: 10px; text-decoration: none; }
 
-.casino-section { max-width: 1260px; margin: 0 auto; padding: 32px 0 65px; }
+.casino-section { max-width: 1260px; margin: 0 auto; padding: 32px 5.5% 65px; }
 .casino-banner { min-height: 205px; display: flex; justify-content: space-between; align-items: center; overflow: hidden; padding: 35px 48px; border: 1px solid #49345f; border-radius: 11px; background: radial-gradient(ellipse at 84% 45%, #38215b, #252047 32%, #1a1526 65%, #171220); }
 .casino-banner h2 { margin: 0 0 10px; font-size: clamp(24px, 3vw, 34px); }
 .casino-banner p:not(.eyebrow) { margin: 0; color: #c5bbce; font-size: 12px; }
@@ -536,7 +536,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .casino-game-frame__empty strong { display: block; margin-bottom: 7px; font: 600 14px var(--display); }
 .casino-game-frame__empty p { margin: 0; color: #a79bb5; font-size: 10px; line-height: 1.6; }
 .casino-integration-note { margin: 0; color: #8d8099; font-size: 9px; }
-.collection-section { max-width: 1260px; margin: 0 auto; padding: 32px 0 65px; }
+.collection-section { max-width: 1260px; margin: 0 auto; padding: 32px 5.5% 65px; }
 .vyro-league-layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; align-items: start; column-gap: 16px; row-gap: 14px; }
 .vyro-league-layout > .collection-banner, .vyro-league-layout > .vyro-league-controls, .vyro-league-layout > .preview-disclaimer { grid-column: 1 / -1; }
 .vyro-league-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -1006,7 +1006,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 :focus-visible { outline: 2px solid #7fa2ff; outline-offset: 3px; }
 
 @media (max-width: 1320px) {
-  .promotions-section, .casino-section, .collection-section { margin-right: 5.5%; margin-left: 5.5%; }
+  .promotions-section, .casino-section, .collection-section { padding-right: 5.5%; padding-left: 5.5%; }
 }
 @media (min-width: 1051px) and (max-width: 1270px) {
   .event-tools { grid-template-columns: minmax(0, 1fr); }
@@ -1026,7 +1026,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
   .sports-sidebar { grid-column: 1; grid-row: 1 / span 2; }
   .bet-slip { width: 100%; }
   .hero-art { right: 1%; transform: scale(.85); transform-origin: center right; }
-  .casino-section, .collection-section { margin-right: 5.5%; margin-left: 5.5%; }
+  .casino-section, .collection-section { padding-right: 5.5%; padding-left: 5.5%; }
   .footer-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .account-section { margin: 0 5.5%; }
   .account-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
