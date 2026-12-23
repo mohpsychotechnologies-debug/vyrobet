@@ -1883,7 +1883,16 @@ function App() {
         {!account.signedIn && <><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('join')}>Join now</button></>}
       </nav>
       <div className="header-actions">
-        {account.signedIn && <button className="header-account-balance" type="button" aria-label="Open wallet actions" onClick={() => setWalletModal('actions')}><small>Balance</small><strong>{kes(balance)}</strong></button>}
+        {account.signedIn && <button className="header-account-balance" type="button" aria-label="Open wallet actions" onClick={() => setWalletModal('actions')}>
+          <div className="header-balance-item">
+            <small>Cash</small>
+            <strong>{kes(balance)}</strong>
+          </div>
+          {bonusBalance > 0 && <div className="header-balance-item header-balance-item--bonus">
+            <small>Bonus</small>
+            <strong>{kes(bonusBalance)}</strong>
+          </div>}
+        </button>}
         {shouldShowSlip && <button className="button button--outline bet-slip-open" type="button" aria-label="Open bet slip" onClick={() => setSlipModal(true)}>Bet slip <span className="bet-slip-open__count">{picks.length}</span></button>}
         {!account.signedIn ? <><button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button></> : <button className="button button--primary" type="button" onClick={() => openPage('account')}>My account</button>}
       </div>

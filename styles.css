@@ -61,12 +61,16 @@ a { color: inherit; text-decoration: none; }
 }
 .mobile-bottom-nav { display: none; }
 .header-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.header-account-balance { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid rgba(194, 57, 255, 0.3); border-radius: 999px; background: linear-gradient(135deg, rgba(31, 22, 48, 0.8) 0%, rgba(26, 18, 40, 0.8) 100%); white-space: nowrap; cursor: pointer; transition: all .2s ease; position: relative; overflow: hidden; }
+.header-account-balance { display: inline-flex; align-items: center; gap: 12px; padding: 8px 14px; border: 1px solid rgba(194, 57, 255, 0.3); border-radius: 999px; background: linear-gradient(135deg, rgba(31, 22, 48, 0.8) 0%, rgba(26, 18, 40, 0.8) 100%); white-space: nowrap; cursor: pointer; transition: all .2s ease; position: relative; overflow: hidden; }
 .header-account-balance::before { content: ''; position: absolute; inset: 0; background: linear-gradient(135deg, rgba(194, 57, 255, 0.1) 0%, rgba(79, 124, 255, 0.1) 100%); opacity: 0; transition: opacity .2s ease; }
 .header-account-balance:hover { border-color: rgba(194, 57, 255, 0.6); background: linear-gradient(135deg, rgba(45, 26, 66, 0.9) 0%, rgba(37, 25, 51, 0.9) 100%); transform: translateY(-1px); box-shadow: 0 4px 16px rgba(194, 57, 255, 0.3); }
 .header-account-balance:hover::before { opacity: 1; }
-.header-account-balance small { color: #b8adc8; font-size: 9px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; position: relative; z-index: 1; }
-.header-account-balance strong { color: #f9f6fd; font-size: 12px; font-weight: 700; position: relative; z-index: 1; }
+.header-balance-item { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; position: relative; z-index: 1; }
+.header-balance-item + .header-balance-item { padding-left: 12px; border-left: 1px solid rgba(194, 57, 255, 0.2); }
+.header-balance-item small { color: #b8adc8; font-size: 9px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.header-balance-item strong { color: #f9f6fd; font-size: 12px; font-weight: 700; }
+.header-balance-item--bonus small { color: #ffc83d; }
+.header-balance-item--bonus strong { background: linear-gradient(135deg, #ffc83d 0%, #ffed4e 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
 .bet-slip-open { gap: 8px; position: relative; }
 .bet-slip-open__count { min-width: 20px; height: 20px; display: inline-grid; place-items: center; padding: 0 6px; border-radius: 50%; background: linear-gradient(135deg, #c239ff 0%, #5984ff 100%); color: white; font-size: 10px; font-weight: 700; box-shadow: 0 0 16px rgba(194, 57, 255, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.2); animation: bet-count-pulse 2s ease-in-out infinite; }
 @keyframes bet-count-pulse {
