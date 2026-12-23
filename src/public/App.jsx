@@ -174,6 +174,12 @@ function Dialog({ open, onClose, className, children, labelledBy }) {
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
+  useEffect(() => {
+    if (open) {
+      document.body.style.overflow = 'hidden';
+      return () => { document.body.style.overflow = ''; };
+    }
+  }, [open]);
   return <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>{children}</dialog>;
 }
 
@@ -310,6 +316,7 @@ function App() {
   const [sportId, setSportId] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [day, setDay] = useState('');
+  const [fixtureDays, setFixtureDays] = useState([]);
   const [competitionId, setCompetitionId] = useState('all');
   const [matches, setMatches] = useState([]);
   const [feedStatus, setFeedStatus] = useState('Loading available sports and leagues…');
@@ -330,6 +337,8 @@ function App() {
   const [accountLoading, setAccountLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [confirmationStatus, setConfirmationStatus] = useState('');
+  const [resetStatus, setResetStatus] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
   const [pendingRegistration, setPendingRegistration] = useState(null);
   const [casinoGames, setCasinoGames] = useState([]);
   const [casinoStatus, setCasinoStatus] = useState('Open the casino page to load active casino games.');
@@ -359,6 +368,8 @@ function App() {
   const [jackpotBusy, setJackpotBusy] = useState('');
   const [jackpotBetFilter, setJackpotBetFilter] = useState('All');
   const [jackpotMyBetsPage, setJackpotMyBetsPage] = useState(1);
+  const [jackpotCarouselIndex, setJackpotCarouselIndex] = useState(0);
+  const jackpotCarouselRef = useRef(null);
   const [virtualBetFilter, setVirtualBetFilter] = useState('All');
   const [virtualBetsPage, setVirtualBetsPage] = useState(1);
   const [accountPage, setAccountPage] = useState(1);
@@ -456,14 +467,16 @@ function App() {
   const loadAdminState = useCallback(async () => {
     if (!supabase) return;
     const [settings, games] = await Promise.all([
-      supabase.from('admin_settings').select('*').in('key', ['jackpots', 'vyro_league']),
+      supabase.from('admin_settings').select('*').in('key', ['jackpots', 'vyro_league', 'jackpot_history']),
       supabase.from('vyro_league_games').select('*').order('position'),
     ]);
     if (settings.error || games.error) throw (settings.error || games.error);
     const rows = settings.data || [];
     const jackpotConfig = rows.find((item) => item.key === 'jackpots')?.value || {};
     const leagueConfig = rows.find((item) => item.key === 'vyro_league')?.value || {};
-    setAdminState({ daily: jackpotConfig.daily || {}, weekly: jackpotConfig.weekly || {}, vyroLeague: leagueConfig });
+    const historyRaw = rows.find((item) => item.key === 'jackpot_history')?.value;
+    const jackpotHistory = Array.isArray(historyRaw) ? historyRaw : [];
+    setAdminState({ daily: jackpotConfig.daily || {}, weekly: jackpotConfig.weekly || {}, vyroLeague: leagueConfig, jackpotHistory });
     const byLeague = {};
     (games.data || []).forEach((row) => {
       (byLeague[row.league_key] ||= []).push({
@@ -507,6 +520,9 @@ function App() {
         setSportId((current) => sports.some((sport) => String(sport.id) === String(current)) ? current : '');
         setCompetitionId('all');
         setCatalogError('');
+        if (Array.isArray(payload.fixture_days) && payload.fixture_days.length) {
+          setFixtureDays(payload.fixture_days);
+        }
         const total = sports.reduce((n, sport) => n + (sport.competitions || []).length, 0);
         setFeedStatus(total
           ? day ? `Loaded ${sports.length} sports and ${total} leagues for ${day}. Choose All sports or a sport to load fixtures.` : `Loaded ${sports.length} sports and ${total} leagues across ${payload.fixture_days?.length || 1} upcoming dates. Choose All sports or a sport to load fixtures.`
@@ -1117,8 +1133,26 @@ function App() {
   };
 
   useEffect(() => {
-    if (page === 'jackpots') { loadJackpotResults('daily'); loadJackpotResults('weekly'); }
-  // Jackpot result refresh should happen on page entry and admin-state changes.
+    if (page === 'jackpots') {
+      loadJackpotResults('daily');
+      loadJackpotResults('weekly');
+      // Also load results for any past rounds in history
+      const history = adminState.jackpotHistory || [];
+      const historyDates = [...new Set(history.flatMap((round) => (round.games || []).map((game) => String(game.fixture?.start_time || game.time || '').slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))))];
+      historyDates.forEach(async (date) => {
+        try {
+          const response = await fetch(`${RESULTS_URL}?date=${encodeURIComponent(date)}`, { headers: { Accept: 'application/json' } });
+          const payload = await response.json();
+          if (!response.ok) return;
+          const completed = getProviderResults(payload).filter((r) => r.statusLabel === 'FT').map((r) => ({
+            parent_match_id: r.matchId, sport_id: r.sportId, sport_name: r.sportName,
+            competition_name: r.competitionName, home_team: r.homeTeam, away_team: r.awayTeam,
+            start_time: r.startTime, status_desc: 'Finished', result: r.score,
+          }));
+          if (completed.length) saveFinalResults(completed);
+        } catch { /* history results are best-effort */ }
+      });
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, adminState]);
 
@@ -1222,6 +1256,24 @@ function App() {
       notify(`${type === 'daily' ? 'Daily' : 'Weekly'} jackpot entry placed.`);
     } catch (error) { console.error(error); notify(error.message || 'Unable to place the jackpot entry.'); }
     finally { setJackpotBusy(''); }
+  };
+
+  const handleForgotPassword = async (event) => {
+    event.preventDefault();
+    const email = String(new FormData(event.currentTarget).get('reset-email') || '').trim();
+    if (!email) { setResetStatus('Enter your email address.'); return; }
+    if (!supabase) { setResetStatus('Supabase is unavailable.'); return; }
+    setResetBusy(true);
+    setResetStatus('');
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/`,
+      });
+      if (error) throw error;
+      setResetStatus('Password reset email sent. Check your inbox and follow the link to set a new password.');
+    } catch (error) {
+      setResetStatus(error.message || 'Unable to send the reset email. Try again.');
+    } finally { setResetBusy(false); }
   };
 
   const handleSignIn = async (event) => {
@@ -1552,6 +1604,65 @@ function App() {
     if (remaining < 180 && fixtureLimit < visibleMatches.length) setFixtureLimit((value) => value + PAGE_SIZE);
   };
 
+  // On mobile, toggle mobile-sports-scroll based on scroll position relative to the hero
+  useEffect(() => {
+    if (page !== 'sports') return undefined;
+    let isFixed = false;
+
+    const activate = () => {
+      if (isFixed) return;
+      isFixed = true;
+      document.body.classList.add('mobile-sports-scroll');
+    };
+
+    const deactivate = () => {
+      if (!isFixed) return;
+      isFixed = false;
+      document.body.classList.remove('mobile-sports-scroll');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    };
+
+    // Page scroll — activate when hero is scrolled past
+    const onPageScroll = () => {
+      if (isFixed) return;
+      const heroEl = document.querySelector('.hero');
+      if (!heroEl) return;
+      if (window.scrollY > heroEl.offsetHeight * 0.6) activate();
+    };
+
+    // Event list scroll — only deactivate when user has scrolled all the way back to top
+    // Use a debounce so small bounces don't trigger it
+    let deactivateTimer = 0;
+    const onListScroll = (event) => {
+      if (!isFixed) return;
+      if (event.currentTarget.scrollTop === 0) {
+        clearTimeout(deactivateTimer);
+        deactivateTimer = setTimeout(deactivate, 300);
+      } else {
+        clearTimeout(deactivateTimer);
+      }
+    };
+
+    window.addEventListener('scroll', onPageScroll, { passive: true });
+
+    // Attach to event list after a short delay to ensure it's rendered
+    let listEl = null;
+    const attachTimer = setTimeout(() => {
+      listEl = document.querySelector('.event-list');
+      if (listEl) listEl.addEventListener('scroll', onListScroll, { passive: true });
+    }, 300);
+
+    document.body.classList.remove('mobile-sports-scroll');
+
+    return () => {
+      window.removeEventListener('scroll', onPageScroll);
+      if (listEl) listEl.removeEventListener('scroll', onListScroll);
+      clearTimeout(attachTimer);
+      clearTimeout(deactivateTimer);
+      document.body.classList.remove('mobile-sports-scroll');
+    };
+  }, [page]);
+
   const [countdownNow, setCountdownNow] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setCountdownNow(Date.now()), 1000);
@@ -1570,6 +1681,29 @@ function App() {
     const timer = window.setInterval(() => setHeroIndex((value) => (value + 1) % heroContent.length), 7000);
     return () => window.clearInterval(timer);
   }, [page, heroPaused]);
+
+  // Jackpot carousel auto-play on mobile
+  useEffect(() => {
+    if (page !== 'jackpots' || window.matchMedia('(min-width: 721px)').matches || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const timer = window.setInterval(() => {
+      const carousel = jackpotCarouselRef.current;
+      if (!carousel) return;
+      const cards = carousel.querySelectorAll('.jackpot-card');
+      if (cards.length === 0) return;
+      const cardWidth = cards[0].offsetWidth || 0;
+      const gap = 12;
+      const scrollAmount = cardWidth + gap;
+      const maxScroll = carousel.scrollWidth - carousel.clientWidth;
+      const nextScroll = carousel.scrollLeft + scrollAmount;
+      
+      if (nextScroll >= maxScroll - 10) {
+        carousel.scrollTo({ left: 0, behavior: 'smooth' });
+      } else {
+        carousel.scrollTo({ left: nextScroll, behavior: 'smooth' });
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [page]);
 
   useEffect(() => {
     const onInstall = (event) => { event.preventDefault(); setInstallPrompt(event); setInstallStatus('Vyrobet can be installed on this device.'); };
@@ -1610,10 +1744,10 @@ function App() {
 
   useEffect(() => {
     const body = document.body;
-    body.classList.toggle('mobile-sports-scroll', page === 'sports');
     body.classList.toggle('mobile-live-scroll', page === 'live');
     body.classList.toggle('has-mobile-slip', shouldShowSlip && picks.length > 0);
     body.classList.toggle('sports-menu-open', mobileSidebar);
+    if (page !== 'sports') body.classList.remove('mobile-sports-scroll');
     return () => body.classList.remove('mobile-sports-scroll', 'mobile-live-scroll', 'has-mobile-slip', 'sports-menu-open');
   }, [page, picks.length, mobileSidebar, shouldShowSlip]);
 
@@ -1682,6 +1816,31 @@ function App() {
           <div className="event-tools"><div className="event-filters" role="group" aria-label="Filter events"><button className={`filter-chip${selectedStatus === 'All' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('All')}>All</button><button className={`filter-chip${selectedStatus === 'Live' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Live')}><span className="live-dot" /> Live <span className="filter-count">{liveCount}</span></button><button className={`filter-chip${selectedStatus === 'Upcoming' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Upcoming')}>Upcoming</button></div>
             {page === 'live' && <div className="live-sport-filters" role="group" aria-label="Filter live games by sport"><button type="button" className={`live-sport-filter${!sportId ? ' is-active' : ''}`} aria-pressed={!sportId} onClick={() => chooseSport('')}>All</button>{catalog.map((sport) => <button key={sport.id} type="button" className={`live-sport-filter${String(sportId) === String(sport.id) ? ' is-active' : ''}`} aria-pressed={String(sportId) === String(sport.id)} onClick={() => chooseSport(sport.id)}>{sport.name}</button>)}</div>}
             <div className="feed-controls feed-controls--league"><label htmlFor="competition-select">League</label><select id="competition-select" value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} disabled={!currentSport || !competitionOptions.length}><option value="all">{currentSport ? `All ${currentSport.name} leagues (${competitionOptions.length})` : 'Choose a sport first'}</option>{competitionOptions.map((competition) => <option value={competition.id} key={competition.id}>{competition.name}{competition.country ? ` · ${competition.country}` : ''} ({competition.matchCount})</option>)}</select></div>
+            {page !== 'live' && (() => {
+              const today = providerDay();
+              const todayDate = new Date(`${today}T00:00:00`);
+              const weekDays = Array.from({ length: 7 }, (_, i) => {
+                const d = new Date(todayDate);
+                d.setDate(d.getDate() + i);
+                const iso = [
+                  d.getFullYear(),
+                  String(d.getMonth() + 1).padStart(2, '0'),
+                  String(d.getDate()).padStart(2, '0'),
+                ].join('-');
+                const dayName = new Intl.DateTimeFormat('en-KE', { weekday: 'short', timeZone: 'Africa/Nairobi' }).format(d);
+                const dateNum = new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'short', timeZone: 'Africa/Nairobi' }).format(d);
+                return { iso, dayName, dateNum, isToday: i === 0 };
+              });
+              return <div className="day-tabs" role="group" aria-label="Filter fixtures by day">
+                <button type="button" className={`day-tab${!day ? ' is-active' : ''}`} onClick={() => setDay('')}>All</button>
+                {weekDays.map(({ iso, dayName, dateNum, isToday }) => (
+                  <button key={iso} type="button" className={`day-tab${day === iso ? ' is-active' : ''}`} onClick={() => setDay(iso)}>
+                    <span className="day-tab__name">{isToday ? 'Today' : dayName}</span>
+                    <span className="day-tab__date">{dateNum}</span>
+                  </button>
+                ))}
+              </div>;
+            })()}
             <div className="feed-controls feed-controls--date"><label htmlFor="event-day">Day</label><input id="event-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} /><button className="refresh-button" type="button" disabled={eventsLoading} onClick={() => setCatalogReload((value) => value + 1)}>Reload</button></div>
           </div>
         </div>
@@ -1690,7 +1849,20 @@ function App() {
         <div className="event-list" aria-busy={eventsLoading} onScroll={loadMoreFixtures}>{eventsLoading ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>) : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} />)}{!eventsLoading && fixtureLimit < visibleMatches.length && <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>}</div>
         <p className="preview-disclaimer">Place sportsbook bets using your account balance. Supported markets are settled automatically when final results are available.</p>
       </div>
-      <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} />
+      {account.signedIn
+        ? <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} />
+        : <aside className="bet-slip bet-slip--auth-prompt">
+            <div className="bet-slip__auth-logo"><img src="/vyrobet-logo.png" alt="Vyrobet" /></div>
+            <div className="bet-slip__auth-body">
+              <strong>Sign in to place bets</strong>
+              <p>Create a free account or sign in to save selections and place bets on your favourite fixtures.</p>
+            </div>
+            <div className="bet-slip__auth-actions">
+              <button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button>
+              <button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Sign in</button>
+            </div>
+          </aside>
+      }
     </section>}
 
     {page === 'casino' && <section className="casino-section"><div className="casino-banner"><div><p className="eyebrow eyebrow--small">YOUR NEXT FAVORITE GAME</p><h2>Casino games</h2><p>Browse active titles from the provider. Games with a provider preview link open in a new tab; other titles need a provider launch session.</p></div><div className="casino-banner__chips" aria-hidden="true">♠　♦　♣　♥</div></div>
@@ -1785,10 +1957,110 @@ function App() {
       <p className="preview-disclaimer">{leagueCategory === 'srl' ? 'SRL bets use your available account balance and settle automatically when provider-confirmed final results are available.' : 'The selected league queue auto-fills to at least five unique fixtures when available. All matches have a 30-second pre-match betting window, start together, and run for 50 seconds. Fixture cards hide for the final 10-second countdown; betting closes at kickoff. Auto mode rotates the queue 10 seconds after the round finishes.'}</p>
     </section>}
 
-    {page === 'jackpots' && <section className="collection-section"><div className="collection-banner collection-banner--jackpot"><div><p className="eyebrow eyebrow--small">VYROBET JACKPOTS</p><h2>Jackpots</h2><p>Choose a jackpot period to view its details.</p></div></div><div className="jackpot-period-menu" role="group" aria-label="Jackpot periods"><button className={`category-option${jackpotType === 'weekly' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'weekly'} onClick={() => setJackpotType('weekly')}>Weekly Jackpot</button><button className={`category-option${jackpotType === 'daily' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'daily'} onClick={() => setJackpotType('daily')}>Daily Jackpot</button><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" onClick={() => setJackpotBetsModal(true)}><span>My bets</span><span>{jackpotBets.length}</span></button></div>
+    {page === 'jackpots' && <section className="collection-section">
+      
+      {/* Jackpot Carousel */}
+      <div className="jackpot-carousel" ref={jackpotCarouselRef} role="region" aria-label="Jackpot offers">
+        <div className="jackpot-carousel__track">
+          {/* Daily Jackpot Card */}
+          {(() => {
+            const dailyConfig = adminState.daily || {};
+            const dailyGames = dailyConfig.games || [];
+            const firstGame = dailyConfig.time || dailyGames[0]?.time || dailyGames[0]?.fixture?.start_time;
+            const closingDate = firstGame ? new Date(String(firstGame).replace(' ', 'T')).getTime() : 0;
+            const timeRemaining = closingDate - countdownNow;
+            const days = String(Math.max(0, Math.floor(timeRemaining / 86400000))).padStart(2, '0');
+            const hours = String(Math.max(0, Math.floor((timeRemaining % 86400000) / 3600000))).padStart(2, '0');
+            const minutes = String(Math.max(0, Math.floor((timeRemaining % 3600000) / 60000))).padStart(2, '0');
+            const prize = dailyConfig.prize || 100000;
+            const thousands = Math.floor(prize / 1000);
+            const remainder = prize % 1000;
+            const formattedPrize = `${thousands}.${String(remainder).padStart(3, '0')}`;
+            
+            // Calculate full countdown for display
+            const countdownDays = Math.max(0, Math.floor(timeRemaining / 86400000));
+            const countdownHours = Math.max(0, Math.floor((timeRemaining % 86400000) / 3600000));
+            const countdownMinutes = Math.max(0, Math.floor((timeRemaining % 3600000) / 60000));
+            const countdownSeconds = Math.max(0, Math.floor((timeRemaining % 60000) / 1000));
+            const fullCountdown = timeRemaining <= 0 ? 'Started' : `${countdownDays}d ${String(countdownHours).padStart(2, '0')}:${String(countdownMinutes).padStart(2, '0')}:${String(countdownSeconds).padStart(2, '0')}`;
+            
+            return <article className="jackpot-card jackpot-card--daily" onClick={() => setJackpotType('daily')}>
+              <div className="jackpot-card__header">
+                <span className="jackpot-card__label">★ DAILY JACKPOT ●</span>
+              </div>
+              <div className="jackpot-card__prize">
+                <span>KES</span>
+                <strong>{formattedPrize}</strong>
+              </div>
+              <p className="jackpot-card__description">Growing with every ticket · Predict {dailyGames.length || 11} games every day an...</p>
+              <div className="jackpot-card__progress">
+                {Array.from({ length: dailyGames.length || 11 }, (_, i) => <span key={i} className={`jackpot-card__dot${Object.keys(jackpotPredictions.daily).length > i ? ' is-filled' : ''}`} />)}
+              </div>
+              <div className="jackpot-card__meta">
+                <div className="jackpot-card__countdown-full">
+                  <span className="jackpot-card__countdown-label">First game starts in</span>
+                  <strong className="jackpot-card__countdown-value">{fullCountdown}</strong>
+                </div>
+              </div>
+              <div className="jackpot-card__footer">
+                <span>{dailyGames.length || 11} games · KES {dailyConfig.stake || 99} · Bonus for {dailyConfig.bonus || 10}</span>
+                <button type="button" className="jackpot-card__cta">Play · KES {dailyConfig.stake || 99} →</button>
+              </div>
+            </article>;
+          })()}
+          
+          {/* Weekly Jackpot Card */}
+          {(() => {
+            const weeklyConfig = adminState.weekly || {};
+            const weeklyGames = weeklyConfig.games || [];
+            const firstGame = weeklyConfig.time || weeklyGames[0]?.time || weeklyGames[0]?.fixture?.start_time;
+            const closingDate = firstGame ? new Date(String(firstGame).replace(' ', 'T')).getTime() : 0;
+            const timeRemaining = closingDate - countdownNow;
+            const days = String(Math.max(0, Math.floor(timeRemaining / 86400000))).padStart(2, '0');
+            const hours = String(Math.max(0, Math.floor((timeRemaining % 86400000) / 3600000))).padStart(2, '0');
+            const minutes = String(Math.max(0, Math.floor((timeRemaining % 3600000) / 60000))).padStart(2, '0');
+            const prize = weeklyConfig.prize || 500000;
+            const thousands = Math.floor(prize / 1000);
+            const remainder = prize % 1000;
+            const formattedPrize = `${thousands}.${String(remainder).padStart(3, '0')}`;
+            
+            // Calculate full countdown for display
+            const countdownDays = Math.max(0, Math.floor(timeRemaining / 86400000));
+            const countdownHours = Math.max(0, Math.floor((timeRemaining % 86400000) / 3600000));
+            const countdownMinutes = Math.max(0, Math.floor((timeRemaining % 3600000) / 60000));
+            const countdownSeconds = Math.max(0, Math.floor((timeRemaining % 60000) / 1000));
+            const fullCountdown = timeRemaining <= 0 ? 'Started' : `${countdownDays}d ${String(countdownHours).padStart(2, '0')}:${String(countdownMinutes).padStart(2, '0')}:${String(countdownSeconds).padStart(2, '0')}`;
+            
+            return <article className="jackpot-card jackpot-card--weekly" onClick={() => setJackpotType('weekly')}>
+              <div className="jackpot-card__header">
+                <span className="jackpot-card__label">★ WEEKLY JACKPOT ●</span>
+              </div>
+              <div className="jackpot-card__prize">
+                <span>KES</span>
+                <strong>{formattedPrize}</strong>
+              </div>
+              <p className="jackpot-card__description">Growing with every ticket · Predict {weeklyGames.length || 13} weekend games an...</p>
+              <div className="jackpot-card__progress">
+                {Array.from({ length: weeklyGames.length || 13 }, (_, i) => <span key={i} className={`jackpot-card__dot${Object.keys(jackpotPredictions.weekly).length > i ? ' is-filled' : ''}`} />)}
+              </div>
+              <div className="jackpot-card__meta">
+                <div className="jackpot-card__countdown-full">
+                  <span className="jackpot-card__countdown-label">First game starts in</span>
+                  <strong className="jackpot-card__countdown-value">{fullCountdown}</strong>
+                </div>
+              </div>
+              <div className="jackpot-card__footer">
+                <span>{weeklyGames.length || 13} games · KES {weeklyConfig.stake || 99} · Bonus for {weeklyConfig.bonus || 11}-{weeklyConfig.bonus || 12}</span>
+                <button type="button" className="jackpot-card__cta">Play · KES {weeklyConfig.stake || 99} →</button>
+              </div>
+            </article>;
+          })()}
+        </div>
+      </div>
+      
+      <div className="jackpot-period-menu" role="group" aria-label="Jackpot periods"><button className={`category-option${jackpotType === 'weekly' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'weekly'} onClick={() => setJackpotType('weekly')}>Weekly Jackpot</button><button className={`category-option${jackpotType === 'daily' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'daily'} onClick={() => setJackpotType('daily')}>Daily Jackpot</button><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" onClick={() => setJackpotBetsModal(true)}><span>My bets</span><span>{jackpotBets.length}</span></button></div>
       <section className="collection-panel"><h3>{jackpotType === 'daily' ? 'Daily Jackpot' : 'Weekly Jackpot'}</h3><div className="jackpot-details"><dl className="jackpot-metrics"><div className="jackpot-metric"><dt>Jackpot amount</dt><dd>{kes(jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000))}</dd></div><div className="jackpot-metric"><dt>Games</dt><dd>{jackpotGames.length}<small>Selected by admin</small></dd></div><div className="jackpot-metric"><dt>Bonus starts at</dt><dd>{jackpotConfig.bonus || (jackpotType === 'daily' ? 10 : 15)} / {jackpotGames.length}<small>Correct predictions</small></dd></div><div className="jackpot-metric"><dt>Stake per entry</dt><dd>{kes(jackpotConfig.stake || (jackpotType === 'daily' ? 20 : 49))}</dd></div></dl><p className="jackpot-admin-note">The {jackpotGames.length || (jackpotType === 'daily' ? 13 : 17)} games for each {jackpotType === 'daily' ? 'Daily' : 'Weekly'} Jackpot round are selected by admin.</p>
-        <div className="jackpot-panels"><section className="jackpot-countdown"><p className="eyebrow eyebrow--small">COUNTDOWN</p><h4>Time until first game</h4>{(() => { const first = jackpotConfig.time || jackpotGames[0]?.time || jackpotGames[0]?.fixture?.start_time; const date = first ? new Date(String(first).replace(' ', 'T')).getTime() : 0; const remaining = date - countdownNow; return <><strong className="jackpot-countdown-value" role="timer">{!first ? '--d --:--:--' : !Number.isFinite(date) ? 'Unavailable' : remaining <= 0 ? 'Started' : `${Math.floor(remaining / 86400000)}d ${String(Math.floor(remaining % 86400000 / 3600000)).padStart(2, '0')}:${String(Math.floor(remaining % 3600000 / 60000)).padStart(2, '0')}:${String(Math.floor(remaining % 60000 / 1000)).padStart(2, '0')}`}</strong><p className="jackpot-countdown-hint">{!first ? 'Waiting for the first admin-selected game start time.' : remaining <= 0 ? 'The first admin-selected game has started.' : 'Counting down to the first admin-selected game.'}</p></>; })()}</section>
-          <section className="jackpot-results"><p className="eyebrow eyebrow--small">RESULTS</p><h4>Winning combination</h4><div className={`jackpot-results-placeholder${matchedCount === jackpotGames.length && jackpotGames.length ? ' is-settled' : ''}`} aria-live="polite">{!jackpotGames.length ? 'Winning combination results will appear here when published.' : <><strong className={`jackpot-results__status${matchedCount < jackpotGames.length ? ' is-pending' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? ' is-won' : ' is-lost'}`}>{matchedCount < jackpotGames.length ? `Waiting for final results · ${matchedCount}/${jackpotGames.length}` : !Object.keys(jackpotPredictions[jackpotType]).length ? 'Winning combination complete · No entry submitted' : jackpotCorrect === jackpotGames.length ? 'Jackpot entry won' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? 'Bonus qualification reached' : 'Jackpot entry lost'}</strong><div className="jackpot-results__combination">{jackpotOutcomes.map((outcome, index) => <span className="jackpot-results__outcome" key={index} aria-label={outcome ? `Game ${index + 1}: ${outcome}` : `Game ${index + 1}: result pending`}>{outcome || '?'}</span>)}</div><span className="jackpot-results__summary">{matchedCount < jackpotGames.length ? 'The winning combination updates as sportsbook fixtures finish.' : `${jackpotCorrect}/${jackpotGames.length} predictions match final results.`}</span></>}</div></section></div>
+        <div className="jackpot-results-section"><section className="jackpot-results"><p className="eyebrow eyebrow--small">RESULTS</p><h4>Winning combination</h4><div className={`jackpot-results-placeholder${matchedCount === jackpotGames.length && jackpotGames.length ? ' is-settled' : ''}`} aria-live="polite">{!jackpotGames.length ? 'Winning combination results will appear here when published.' : <><strong className={`jackpot-results__status${matchedCount < jackpotGames.length ? ' is-pending' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? ' is-won' : ' is-lost'}`}>{matchedCount < jackpotGames.length ? `Waiting for final results · ${matchedCount}/${jackpotGames.length}` : !Object.keys(jackpotPredictions[jackpotType]).length ? 'Winning combination complete · No entry submitted' : jackpotCorrect === jackpotGames.length ? 'Jackpot entry won' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? 'Bonus qualification reached' : 'Jackpot entry lost'}</strong><div className="jackpot-results__combination">{jackpotOutcomes.map((outcome, index) => <span className="jackpot-results__outcome" key={index} aria-label={outcome ? `Game ${index + 1}: ${outcome}` : `Game ${index + 1}: result pending`}>{outcome || '?'}</span>)}</div><span className="jackpot-results__summary">{matchedCount < jackpotGames.length ? 'The winning combination updates as sportsbook fixtures finish.' : `${jackpotCorrect}/${jackpotGames.length} predictions match final results.`}</span></>}</div></section></div>
         <div className="jackpot-admin-games">{jackpotGames.length ? jackpotGames.map((game, index) => {
           const fixture = game.fixture || {};
           const market = (fixture.markets || []).find((item) => /1\s*x\s*2|match\s*odds/i.test(String(item.odd_type || '')));
@@ -1797,11 +2069,68 @@ function App() {
           return <div className="jackpot-game-row" key={fixture.parent_match_id || fixture.game_id || index}><span className="jackpot-game-row__number">{index + 1}</span><div className="jackpot-game-row__details"><strong>{game.teams || `${home} vs ${away}`}</strong><span>{formatStartTime(game.time || fixture.start_time)}</span></div><div className="jackpot-picks">{['1', 'X', '2'].map((outcome) => <button className="jackpot-pick" key={outcome} type="button" disabled={jackpotClosed} aria-pressed={jackpotPredictions[jackpotType][index] === outcome} aria-label={`${outcome === '1' ? home : outcome === '2' ? away : 'Draw'}, outcome ${outcome}${odds[outcome] ? `, odds ${odds[outcome].toFixed(2)}` : ''}`} onClick={() => savePrediction(jackpotType, index, outcome)}><span>{outcome}</span><small>{outcome === '1' ? home : outcome === '2' ? away : 'Draw'}</small><strong>{odds[outcome] ? odds[outcome].toFixed(2) : '--'}</strong></button>)}</div></div>;
         }) : <p className="jackpot-empty-state">No jackpot games have been published yet. Prediction controls will be available when the round is ready.</p>}</div>
         <div className="jackpot-entry"><span>{jackpotClosed ? 'Betting closed — games have started' : jackpotGames.length ? `${Object.keys(jackpotPredictions[jackpotType]).length} / ${jackpotGames.length} predictions selected` : 'Waiting for jackpot games'}</span><div className="jackpot-entry__actions"><button className="button button--outline" type="button" disabled={!jackpotGames.length || jackpotClosed || jackpotBusy === jackpotType} onClick={() => setJackpotAction(jackpotType, 'auto')}>Auto select</button><button className="button button--outline" type="button" disabled={!Object.keys(jackpotPredictions[jackpotType]).length || jackpotBusy === jackpotType} onClick={() => setJackpotAction(jackpotType, 'clear')}>Clear</button><button className="button button--primary" type="button" disabled={!jackpotGames.length || jackpotClosed || Object.keys(jackpotPredictions[jackpotType]).length !== jackpotGames.length || jackpotBusy === jackpotType} onClick={() => submitJackpot(jackpotType)}>Submit predictions</button></div></div>
-      </div></section><p className="preview-disclaimer">Jackpot terms are for preview purposes. Countdown and results await game schedule and result data; no live jackpot entry or payout is available.</p></section>}
+      </div></section>
+
+      {/* Previous jackpots history */}
+      {(() => {
+        const history = (adminState.jackpotHistory || []).filter((round) => round.type === jackpotType);
+        if (!history.length) return null;
+        return <section className="previous-jackpots">
+          <div className="previous-jackpots__heading">
+            <p className="eyebrow eyebrow--small">PAST ROUNDS</p>
+            <h3>Previous {jackpotType === 'daily' ? 'Daily' : 'Weekly'} Jackpots</h3>
+          </div>
+          {history.map((round, roundIndex) => {
+            const outcomes = (round.games || []).map((game) => {
+              const matchId = String(game.fixture?.parent_match_id || game.fixture?.game_id || game.match_id || game.matchId || '');
+              const sportIdVal = String(game.fixture?.sport_id || game.sport_id || '');
+              const result = sportsBookResults.find((item) => String(item.matchId) === matchId && (!sportIdVal || !item.sportId || String(item.sportId) === sportIdVal));
+              const parts = String(result?.score || '').split(':').map(Number);
+              return !result || parts.length !== 2 ? '' : parts[0] > parts[1] ? '1' : parts[0] < parts[1] ? '2' : 'X';
+            });
+            const resolvedCount = outcomes.filter(Boolean).length;
+            const allResolved = resolvedCount === (round.games || []).length && (round.games || []).length > 0;
+            return <details className="prev-jackpot-round" key={`${round.type}-${round.date}-${roundIndex}`}>
+              <summary className="prev-jackpot-round__summary">
+                <div className="prev-jackpot-round__meta">
+                  <strong>{round.date ? new Intl.DateTimeFormat('en-KE', { dateStyle: 'long' }).format(new Date(`${round.date}T12:00:00`)) : `Round ${history.length - roundIndex}`}</strong>
+                  <span>{kes(round.prize || 0)} jackpot · {(round.games || []).length} games</span>
+                </div>
+                <span className={`prev-jackpot-round__status${allResolved ? ' is-settled' : ' is-pending'}`}>{allResolved ? `${resolvedCount}/${(round.games || []).length} results` : `${resolvedCount}/${(round.games || []).length} pending`}</span>
+              </summary>
+              <div className="prev-jackpot-round__body">
+                <div className="prev-jackpot-round__combination">
+                  <span className="prev-jackpot-round__combo-label">Winning combination:</span>
+                  <div className="jackpot-results__combination">
+                    {outcomes.map((outcome, i) => <span key={i} className={`jackpot-results__outcome${outcome ? ' is-resolved' : ''}`} aria-label={outcome ? `Game ${i + 1}: ${outcome}` : `Game ${i + 1}: pending`}>{outcome || '?'}</span>)}
+                  </div>
+                </div>
+                <div className="prev-jackpot-round__games">
+                  {(round.games || []).map((game, gIndex) => {
+                    const home = game.fixture?.home_team || game.teams?.split(' vs ')[0] || 'Home';
+                    const away = game.fixture?.away_team || game.teams?.split(' vs ')[1] || 'Away';
+                    const outcome = outcomes[gIndex];
+                    return <div className="prev-jackpot-game" key={gIndex}>
+                      <span className="prev-jackpot-game__num">{gIndex + 1}</span>
+                      <div className="prev-jackpot-game__teams">
+                        <span className={outcome === '1' ? 'is-winner' : ''}>{home}</span>
+                        <span className="prev-jackpot-game__vs">vs</span>
+                        <span className={outcome === '2' ? 'is-winner' : ''}>{away}</span>
+                      </div>
+                      <span className={`prev-jackpot-game__outcome${outcome ? ` outcome-${outcome}` : ' outcome-pending'}`}>{outcome || '?'}</span>
+                    </div>;
+                  })}
+                </div>
+              </div>
+            </details>;
+          })}
+        </section>;
+      })()}
+    </section>}
 
     {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} />}
 
-    <footer id="responsible-play" className="site-footer">
+    <footer id="responsible-play" className={`site-footer${page === 'sports' || page === 'live' ? ' site-footer--hidden-mobile' : ''}`}>
       <div className="footer-main">
         <div className="footer-brand">
           <a className="brand" href="#" aria-label="Vyrobet home" onClick={(event) => { event.preventDefault(); openPage('sports'); }}>
@@ -1932,6 +2261,7 @@ function App() {
     <Dialog open={authModal === 'signin'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="sign-in-title">
       <div className="auth-modal__panel">
         <button className="auth-modal__close" type="button" aria-label="Close sign in" onClick={() => setAuthModal('')}>×</button>
+        <img className="auth-modal__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
         <p className="eyebrow eyebrow--small">WELCOME BACK</p>
         <h2 id="sign-in-title">Sign in</h2>
         <p className="auth-modal__intro">Sign in to manage your wallet and bets.</p>
@@ -1940,15 +2270,33 @@ function App() {
           <input id="sign-in-email" name="email" type="email" autoComplete="email" required />
           <label htmlFor="sign-in-password">Password</label>
           <input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
+          <div className="auth-form__forgot"><button type="button" className="auth-modal__forgot-link" onClick={() => { setAuthError(''); setResetStatus(''); setAuthModal('reset'); }}>Forgot your password?</button></div>
           <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Signing in…' : 'Sign in'}</button>
           <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
         </form>
         <p className="auth-modal__switch">New to Vyrobet? <button type="button" onClick={() => { setAuthError(''); setAuthModal('join'); }}>Join now</button></p>
       </div>
     </Dialog>
+    <Dialog open={authModal === 'reset'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="reset-title">
+      <div className="auth-modal__panel">
+        <button className="auth-modal__close" type="button" aria-label="Close" onClick={() => setAuthModal('')}>×</button>
+        <img className="auth-modal__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
+        <p className="eyebrow eyebrow--small">ACCOUNT RECOVERY</p>
+        <h2 id="reset-title">Reset password</h2>
+        <p className="auth-modal__intro">Enter your account email and we'll send you a link to set a new password.</p>
+        <form className="auth-form" onSubmit={handleForgotPassword}>
+          <label htmlFor="reset-email">Email address</label>
+          <input id="reset-email" name="reset-email" type="email" autoComplete="email" required />
+          <button className="button button--primary auth-form__submit" type="submit" disabled={resetBusy}>{resetBusy ? 'Sending…' : 'Send reset link'}</button>
+          <p className="auth-modal__status" role="alert" aria-live="polite">{resetStatus}</p>
+        </form>
+        <p className="auth-modal__switch"><button type="button" onClick={() => { setResetStatus(''); setAuthModal('signin'); }}>← Back to sign in</button></p>
+      </div>
+    </Dialog>
     <Dialog open={authModal === 'join'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="join-now-title">
       <div className="auth-modal__panel">
         <button className="auth-modal__close" type="button" aria-label="Close join now" onClick={() => setAuthModal('')}>×</button>
+        <img className="auth-modal__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
         <p className="eyebrow eyebrow--small">CREATE YOUR ACCOUNT</p>
         <h2 id="join-now-title">Join now</h2>
         <p className="auth-modal__intro">Create your account to get started. You must be 18 or older to use Vyrobet.</p>
