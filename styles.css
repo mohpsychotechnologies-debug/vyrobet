@@ -790,7 +790,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .auth-modal__close:hover { border-color: var(--green); color: white; }
 .wallet-modal__close:hover { border-color: var(--green); background: #2b1b3d; color: white; }
 .auth-modal__intro { margin: 0 0 20px; color: #b3a8be; font-size: 12px; line-height: 1.6; }
-.auth-modal__logo { display: block; height: 36px; width: auto; margin: 0 0 20px; object-fit: contain; }
+.auth-modal__logo { display: block; height: 72px; width: auto; margin: 0 auto 28px; padding: 16px 28px; background: linear-gradient(135deg, rgba(194, 57, 255, 0.12) 0%, rgba(79, 124, 255, 0.1) 100%); border: 1px solid rgba(194, 57, 255, 0.25); border-radius: 14px; object-fit: contain; box-shadow: 0 4px 20px rgba(194, 57, 255, 0.2); max-width: 100%; }
 .auth-form__forgot { display: flex; justify-content: flex-end; margin-top: -4px; }
 .auth-modal__forgot-link { padding: 0; border: 0; background: transparent; color: #9b6fc4; font-size: 10px; font-weight: 600; cursor: pointer; }
 .auth-modal__forgot-link:hover { color: #c084f5; text-decoration: underline; }
@@ -823,6 +823,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
   .auth-modal__panel { padding: 48px 40px; display: flex; flex-direction: column; justify-content: center; }
   .auth-modal__panel::before { right: 40px; left: 40px; }
   .auth-modal__close { top: 24px; right: 24px; }
+  .auth-modal__logo { height: 90px; padding: 20px 36px; margin-bottom: 32px; }
   .auth-modal__promo { display: flex; flex-direction: column; justify-content: space-between; padding: 48px; background: linear-gradient(135deg, #2d1a3e 0%, #1f2838 50%, #1a2f38 100%); border-radius: 0 20px 20px 0; position: relative; overflow: hidden; }
   .auth-modal__promo::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: radial-gradient(circle at 30% 50%, rgba(194, 57, 255, 0.15) 0%, transparent 60%), radial-gradient(circle at 80% 30%, rgba(79, 124, 255, 0.1) 0%, transparent 50%); pointer-events: none; }
   .auth-modal__promo-header { position: relative; z-index: 1; }
