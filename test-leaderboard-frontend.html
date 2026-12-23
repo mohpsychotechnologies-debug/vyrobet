@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Leaderboard Test</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+</head>
+<body>
+    <h1>Vyrobet Leaderboard Test</h1>
+    <button onclick="testLeaderboard()">Test Leaderboard</button>
+    <button onclick="testIncrement()">Test Increment</button>
+    <pre id="output"></pre>
+
+    <script>
+        // Replace these with your actual values
+        const SUPABASE_URL = 'https://iuhqaxncpiskqtjyfyuy.supabase.co';
+        const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY'; // Get from Supabase Dashboard > Settings > API
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const output = document.getElementById('output');
+
+        async function testLeaderboard() {
+            output.textContent = 'Testing leaderboard...\n\n';
+            
+            try {
+                // Test 1: Get current week
+                output.textContent += '1. Testing get_current_leaderboard_week()...\n';
+                const { data: week, error: weekError } = await supabase
+                    .rpc('get_current_leaderboard_week')
+                    .single();
+                
+                if (weekError) {
+                    output.textContent += `❌ Error: ${weekError.message}\n\n`;
+                    return;
+                }
+                
+                output.textContent += `✅ Week: ${week.week_start} to ${week.week_end}\n\n`;
+                
+                // Test 2: Get entries
+                output.textContent += '2. Testing leaderboard_entries query...\n';
+                const { data: entries, error: entriesError } = await supabase
+                    .from('leaderboard_entries')
+                    .select('*, user:user_id(email)')
+                    .eq('week_id', week.id)
+                    .order('bet_count', { ascending: false })
+                    .limit(10);
+                
+                if (entriesError) {
+                    output.textContent += `❌ Error: ${entriesError.message}\n\n`;
+                    return;
+                }
+                
+                output.textContent += `✅ Found ${entries.length} entries\n`;
+                entries.forEach((entry, i) => {
+                    output.textContent += `  ${i+1}. ${entry.user?.email || 'Unknown'}: ${entry.bet_count} bets\n`;
+                });
+                
+                output.textContent += '\n✅ All tests passed!';
+                
+            } catch (err) {
+                output.textContent += `\n❌ Exception: ${err.message}`;
+            }
+        }
+
+        async function testIncrement() {
+            output.textContent = 'Testing increment...\n\n';
+            
+            // Get current user
+            const { data: { user } } = await supabase.auth.getUser();
+            
+            if (!user) {
+                output.textContent += '❌ Not logged in. Sign in first.\n';
+                return;
+            }
+            
+            output.textContent += `User ID: ${user.id}\n\n`;
+            
+            try {
+                const { data, error } = await supabase.functions.invoke('update-leaderboard', {
+                    body: { action: 'increment', userId: user.id }
+                });
+                
+                if (error) {
+                    output.textContent += `❌ Error: ${error.message}\n`;
+                    return;
+                }
+                
+                output.textContent += `✅ Success: ${JSON.stringify(data, null, 2)}`;
+                
+            } catch (err) {
+                output.textContent += `❌ Exception: ${err.message}`;
+            }
+        }
+    </script>
+</body>
+</html>
