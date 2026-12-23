@@ -1936,6 +1936,35 @@ function App() {
         )}
       </div>
 
+      <div className="leaderboard-prize-pool">
+        <div className="leaderboard-prize-pool__header">
+          <h3>Weekly Prize Pool</h3>
+          <div className="leaderboard-prize-pool__total">
+            <span className="leaderboard-prize-pool__amount">KSh 10,000</span>
+            <span className="leaderboard-prize-pool__label">Total Prizes</span>
+          </div>
+        </div>
+        <div className="leaderboard-prize-pool__breakdown">
+          {[
+            { rank: 1, prize: 2500, emoji: '🥇' },
+            { rank: 2, prize: 1800, emoji: '🥈' },
+            { rank: 3, prize: 1200, emoji: '🥉' },
+            { rank: 4, prize: 1000 },
+            { rank: 5, prize: 800 },
+            { rank: 6, prize: 700 },
+            { rank: 7, prize: 600 },
+            { rank: 8, prize: 500 },
+            { rank: 9, prize: 450 },
+            { rank: 10, prize: 450 },
+          ].map(({ rank, prize, emoji }) => (
+            <div key={rank} className={`leaderboard-prize-item${rank <= 3 ? ' leaderboard-prize-item--podium' : ''}`}>
+              <span className="leaderboard-prize-item__rank">{emoji || `#${rank}`}</span>
+              <span className="leaderboard-prize-item__amount">{kes(prize)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {userPosition && userPosition.rank <= 30 && (
         <div className="leaderboard-user-card">
           <div className="leaderboard-user-card__content">
