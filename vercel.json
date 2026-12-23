@@ -4,5 +4,9 @@
       "path": "/api/cron/settle-leaderboard",
       "schedule": "30 0 * * 1"
     }
+  ],
+  "rewrites": [
+    { "source": "/api/results", "destination": "/api/results" },
+    { "source": "/api/:path*", "destination": "https://vyrobet.onrender.com/api/:path*" }
   ]
 }

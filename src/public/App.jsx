@@ -865,14 +865,16 @@ function App() {
       }];
     });
     if (!results.length) return;
-    const map = new Map(sportsBookResults.map((item) => [`${item.sportId}:${item.matchId}`, item]));
-    results.forEach((result) => map.set(`${result.sportId}:${result.matchId}`, result));
-    const next = [...map.values()].sort((a, b) => String(b.confirmedAt).localeCompare(String(a.confirmedAt))).slice(0, 1000);
-    setSportsBookResults(next);
-    try { localStorage.setItem('vyrobet-sportsbook-results', JSON.stringify(next)); } catch (error) { console.error(error); }
+    setSportsBookResults((previous) => {
+      const map = new Map(previous.map((item) => [`${item.sportId}:${item.matchId}`, item]));
+      results.forEach((result) => map.set(`${result.sportId}:${result.matchId}`, result));
+      const next = [...map.values()].sort((a, b) => String(b.confirmedAt).localeCompare(String(a.confirmedAt))).slice(0, 1000);
+      try { localStorage.setItem('vyrobet-sportsbook-results', JSON.stringify(next)); } catch (error) { console.error(error); }
+      return next;
+    });
     const completed = new Set(results.map((item) => item.matchId));
     setPicks((previous) => previous.filter((pick) => !completed.has(String(pick.matchId))));
-  }, [sportsBookResults]);
+  }, []);
 
   const loadResults = async () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(resultDate)) { setResultStatus('Choose a valid date to load full-time results.'); return; }
