@@ -1883,7 +1883,7 @@ function App() {
         {!account.signedIn && <><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('join')}>Join now</button></>}
       </nav>
       <div className="header-actions">
-        {account.signedIn && <button className="header-account-balance" type="button" aria-label="Open wallet actions" onClick={() => setWalletModal('actions')}>
+        {account.signedIn && <button className="header-account-balance" type="button" aria-label="Deposit or withdraw" onClick={() => setWalletModal('actions')}>
           <div className="header-balance-item">
             <small>Cash</small>
             <strong>{kes(balance)}</strong>
@@ -1892,9 +1892,10 @@ function App() {
             <small>Bonus</small>
             <strong>{kes(bonusBalance)}</strong>
           </div>}
+          <span className="header-balance-add">+</span>
         </button>}
         {shouldShowSlip && <button className="button button--outline bet-slip-open" type="button" aria-label="Open bet slip" onClick={() => setSlipModal(true)}>Bet slip <span className="bet-slip-open__count">{picks.length}</span></button>}
-        {!account.signedIn ? <><button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button></> : <button className="button button--primary" type="button" onClick={() => openPage('account')}>My account</button>}
+        {!account.signedIn ? <><button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button></> : <button className="button button--primary button--icon" type="button" onClick={() => openPage('account')} aria-label="My account" title="My account"><span className="button-icon">👤</span></button>}
       </div>
       <button className="menu-toggle" type="button" aria-label={navOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={navOpen} onClick={() => setNavOpen((value) => !value)}>☰</button>
     </header>
@@ -2405,29 +2406,45 @@ function App() {
           <a className="brand" href="#" aria-label="Vyrobet home" onClick={(event) => { event.preventDefault(); openPage('sports'); }}>
             <img className="brand__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
           </a>
-          <p>Sportsbook, casino, and M-Pesa wallet in one place.</p>
-          <span className="footer-age-badge">18+ only</span>
+          <p>Kenya's fresh home for sports, live betting and casino. Fast M-PESA deposits, instant payouts, and odds that move with the game.</p>
         </div>
-        <nav className="footer-links" aria-label="Explore">
-          <strong>Explore</strong>
+        <nav className="footer-links" aria-label="Play">
+          <strong>PLAY</strong>
           {[
-            ['sports', 'Sports'], ['live', 'Live games'], ['casino', 'Casino'],
-            ['promotions', 'Promotions'], ['vyro-league', 'Vyro League'],
-            ['jackpots', 'Jackpots'], ['account', 'My account'],
+            ['sports', 'Sports betting'],
+            ['live', 'Live betting'],
+            ['casino', 'Casino'],
+            ['vyro-league', 'Virtuals'],
           ].map(([dest, label]) => <button key={dest} type="button" onClick={() => openPage(dest)}>{label}</button>)}
         </nav>
-        <nav className="footer-links footer-policies" aria-label="Information">
-          <strong>Information</strong>
-          {[
-            ['terms', 'Terms & Conditions'], ['privacy', 'Privacy Policy'],
-            ['cookies', 'Cookie Policy'], ['responsible', 'Responsible Play'],
-          ].map(([key, label]) => <button key={key} type="button" onClick={() => setPolicyModal(key)}>{label}</button>)}
+        <nav className="footer-links footer-policies" aria-label="Help">
+          <strong>HELP</strong>
+          <button type="button" onClick={() => setPolicyModal('customer-care')}>Help centre</button>
+          <button type="button" onClick={() => setPolicyModal('customer-care')}>FAQs</button>
+          <button type="button" onClick={() => setPolicyModal('customer-care')}>Contact us</button>
+          <button type="button" onClick={() => setPolicyModal('customer-care')}>About us</button>
+        </nav>
+        <nav className="footer-links" aria-label="Legal">
+          <strong>LEGAL</strong>
+          <button type="button" onClick={() => setPolicyModal('terms')}>Terms & conditions</button>
+          <button type="button" onClick={() => setPolicyModal('privacy')}>Privacy policy</button>
+          <button type="button" onClick={() => setPolicyModal('responsible')}>Responsible gaming</button>
+          <button type="button" onClick={() => openPage('account')}>Close account</button>
         </nav>
         <div className="footer-links footer-support">
-          <strong>Customer support</strong>
-          <a href="tel:+254112800325">0112-800-325</a>
-          <a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a>
-          <button type="button" onClick={() => setPolicyModal('customer-care')}>Contact options</button>
+          <strong>CONTACT</strong>
+          <div className="footer-contact-item">
+            <span className="footer-contact-icon">📞</span>
+            <a href="tel:+254112800325">0112-800-325 (24/7)</a>
+          </div>
+          <div className="footer-contact-item">
+            <span className="footer-contact-icon">✉</span>
+            <a href="mailto:admin@vyrosocial.com">support@safibets.com</a>
+          </div>
+          <div className="footer-contact-item">
+            <span className="footer-contact-icon">📍</span>
+            <span>Nairobi, Kenya</span>
+          </div>
         </div>
       </div>
       <aside className="footer-responsible">
