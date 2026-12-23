@@ -777,8 +777,27 @@ function App() {
     if (!allSports && sportId) params.set('sport_id', sportId);
     if (day && selectedStatus !== 'Live') params.set('day', day);
     const query = params.toString();
+    
+    // Try to load from cache first for instant display (non-live only)
+    const cacheKey = `vyrobet-fixtures:${route}:${query}`;
+    if (selectedStatus !== 'Live') {
+      try {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) {
+          const payload = JSON.parse(cached);
+          const cacheAge = Date.now() - (payload.cachedAt || 0);
+          // Use cache if less than 3 minutes old
+          if (cacheAge < 180000 && Array.isArray(payload.matches)) {
+            setMatches(payload.matches);
+            const failures = Array.isArray(payload.failures) ? payload.failures : [];
+            setFeedStatus(payload.matches.length ? `Loaded ${payload.matches.length} fixtures from ${Number(payload.competition_count) || 0} leagues${day ? ` on ${day}` : ` across ${Number(payload.fixture_day_count) || 1} upcoming dates`}.${failures.length ? ` ${failures.length} feeds could not be loaded.` : ''}` : `No fixtures available.`);
+          }
+        }
+      } catch (e) { /* ignore cache errors */ }
+    }
+    
     setEventsLoading(true);
-    setMatches([]);
+    if (!localStorage.getItem(cacheKey)) setMatches([]); // Only clear if no cache
     setCompetitionId('all');
     setFixtureLimit(PAGE_SIZE);
     setFeedStatus(selectedStatus === 'Live' ? `Loading live ${sport?.name || 'sports'} fixtures…` : allSports
@@ -793,6 +812,14 @@ function App() {
       }).then((payload) => {
         if (!alive) return;
         const data = payload.data;
+        
+        // Cache the result (non-live only)
+        if (selectedStatus !== 'Live') {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({ ...data, cachedAt: Date.now() }));
+          } catch (e) { /* ignore storage errors */ }
+        }
+        
         setMatches(data.matches);
         const failures = Array.isArray(data.failures) ? data.failures : [];
         const name = sport?.name || 'All sports';
