@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import supabase from '../shared/supabase.js';
 import { getPlayerTransactionHistory } from '../shared/account-transactions.js';
 import { hasStartedBetFixture } from '../shared/bet-deletion.js';
@@ -435,7 +435,7 @@ const EventCard = React.memo(function EventCard({ match, index, sport, picks, on
     </div>
     {virtualState?.goal && <div className="virtual-goal-alert" role="status"><strong>GOAL!</strong><span>{virtualState.goal.team}</span></div>}
     <MarketOdds match={marketMatch} category={cardCategory} picks={picks} onPick={onPick} virtualKey={virtualKey} virtual={virtual} bettingOpen={virtualState?.status === 'Upcoming'} oddsChanges={oddsChanges} />
-  </article>;
+  </article>
 });
 
 function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance, bonusBalance = 0, useRegistrationBonus = false, setUseRegistrationBonus, busy, onOpen, onShare, className = '', bettingOpen = true }) {
@@ -2939,22 +2939,95 @@ function App() {
     </Dialog>
 
     <Dialog open={authModal === 'signin'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="sign-in-title">
-      <div className="auth-modal__panel">
-        <button className="auth-modal__close" type="button" aria-label="Close sign in" onClick={() => setAuthModal('')}>×</button>
-        <img className="auth-modal__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
-        <p className="eyebrow eyebrow--small">WELCOME BACK</p>
-        <h2 id="sign-in-title">Sign in</h2>
-        <p className="auth-modal__intro">Sign in to manage your wallet and bets.</p>
-        <form className="auth-form" onSubmit={handleSignIn}>
-          <label htmlFor="sign-in-email">Email address</label>
-          <input id="sign-in-email" name="email" type="email" autoComplete="email" required />
-          <label htmlFor="sign-in-password">Password</label>
-          <input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
-          <div className="auth-form__forgot"><button type="button" className="auth-modal__forgot-link" onClick={() => { setAuthError(''); setResetStatus(''); setAuthModal('reset'); }}>Forgot your password?</button></div>
-          <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Signing in…' : 'Sign in'}</button>
-          <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
-        </form>
-        <p className="auth-modal__switch">New to Vyrobet? <button type="button" onClick={() => { setAuthError(''); setAuthModal('join'); }}>Join now</button></p>
+      <div className="auth-modal__split">
+        <div className="auth-modal__panel">
+          <button className="auth-modal__close" type="button" aria-label="Close sign in" onClick={() => setAuthModal('')}>×</button>
+          <img className="auth-modal__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
+          <p className="eyebrow eyebrow--small">WELCOME BACK</p>
+          <h2 id="sign-in-title">Sign in</h2>
+          <p className="auth-modal__intro">Sign in to manage your wallet and bets.</p>
+          <form className="auth-form" onSubmit={handleSignIn}>
+            <label htmlFor="sign-in-email">Email address</label>
+            <input id="sign-in-email" name="email" type="email" autoComplete="email" required />
+            <label htmlFor="sign-in-password">Password</label>
+            <input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
+            <div className="auth-form__forgot"><button type="button" className="auth-modal__forgot-link" onClick={() => { setAuthError(''); setResetStatus(''); setAuthModal('reset'); }}>Forgot your password?</button></div>
+            <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Signing in…' : 'Sign in'}</button>
+            <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
+          </form>
+          <p className="auth-modal__switch">New to Vyrobet? <button type="button" onClick={() => { setAuthError(''); setAuthModal('join'); }}>Join now</button></p>
+        </div>
+        <div className="auth-modal__promo">
+          <div className="auth-modal__promo-header">
+            <div className="auth-modal__promo-brand">VYROBET</div>
+            <h3 className="auth-modal__promo-title">Your bets. Your pace.</h3>
+            <p className="auth-modal__promo-subtitle">Pick up live matches, casino games, and your balance exactly where you left off.</p>
+          </div>
+          <div className="auth-modal__promo-content">
+            <div className="auth-modal__promo-slip">
+              <div className="auth-modal__promo-slip-header">
+                <span className="auth-modal__promo-slip-title">Bet slip</span>
+                <span className="auth-modal__promo-slip-badge">3 picks</span>
+              </div>
+              <div className="auth-modal__promo-picks">
+                <div className="auth-modal__promo-pick">
+                  <div className="auth-modal__promo-pick-info">
+                    <div className="auth-modal__promo-pick-match">Gor Mahia v AFC Leopards</div>
+                    <div className="auth-modal__promo-pick-market">Home win</div>
+                  </div>
+                  <div className="auth-modal__promo-pick-odds">2.10</div>
+                </div>
+                <div className="auth-modal__promo-pick">
+                  <div className="auth-modal__promo-pick-info">
+                    <div className="auth-modal__promo-pick-match">Arsenal v Chelsea</div>
+                    <div className="auth-modal__promo-pick-market">Over 2.5</div>
+                  </div>
+                  <div className="auth-modal__promo-pick-odds">1.65</div>
+                </div>
+                <div className="auth-modal__promo-pick">
+                  <div className="auth-modal__promo-pick-info">
+                    <div className="auth-modal__promo-pick-match">Lakers v Celtics</div>
+                    <div className="auth-modal__promo-pick-market">Lakers</div>
+                  </div>
+                  <div className="auth-modal__promo-pick-odds">1.72</div>
+                </div>
+              </div>
+              <div className="auth-modal__promo-slip-footer">
+                <div className="auth-modal__promo-slip-row">
+                  <span className="auth-modal__promo-slip-label">Total odds</span>
+                  <span className="auth-modal__promo-slip-value">6.68</span>
+                </div>
+                <div className="auth-modal__promo-slip-win">
+                  <span className="auth-modal__promo-slip-win-label">Potential return</span>
+                  <span className="auth-modal__promo-slip-win-amount">KES 6,680</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="auth-modal__promo-footer">
+            <div className="auth-modal__promo-feature">
+              <div className="auth-modal__promo-feature-icon">⚡</div>
+              <div className="auth-modal__promo-feature-text">
+                <span className="auth-modal__promo-feature-title">Instant deposits</span>
+                <span className="auth-modal__promo-feature-desc">M-PESA</span>
+              </div>
+            </div>
+            <div className="auth-modal__promo-feature">
+              <div className="auth-modal__promo-feature-icon">📱</div>
+              <div className="auth-modal__promo-feature-text">
+                <span className="auth-modal__promo-feature-title">M-PESA</span>
+                <span className="auth-modal__promo-feature-desc">Pay & win</span>
+              </div>
+            </div>
+            <div className="auth-modal__promo-feature">
+              <div className="auth-modal__promo-feature-icon">🎯</div>
+              <div className="auth-modal__promo-feature-text">
+                <span className="auth-modal__promo-feature-title">Live 24/7</span>
+                <span className="auth-modal__promo-feature-desc">Support</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </Dialog>
     <Dialog open={authModal === 'reset'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="reset-title">
@@ -2974,27 +3047,100 @@ function App() {
       </div>
     </Dialog>
     <Dialog open={authModal === 'join'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="join-now-title">
-      <div className="auth-modal__panel">
-        <button className="auth-modal__close" type="button" aria-label="Close join now" onClick={() => setAuthModal('')}>×</button>
-        <img className="auth-modal__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
-        <p className="eyebrow eyebrow--small">CREATE YOUR ACCOUNT</p>
-        <h2 id="join-now-title">Join now</h2>
-        <p className="auth-modal__intro">Create your account to get started. You must be 18 or older to use Vyrobet.</p>
-        <form className="auth-form" onSubmit={handleJoin}>
-          <label htmlFor="join-name">Full name</label>
-          <input id="join-name" name="name" type="text" autoComplete="name" required />
-          <label htmlFor="join-email">Email address</label>
-          <input id="join-email" name="email" type="email" autoComplete="email" required />
-          <label htmlFor="join-mobile">Mobile number</label>
-          <input id="join-mobile" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0712 345 678" required />
-          <label htmlFor="join-password">Password</label>
-          <input id="join-password" name="password" type="password" autoComplete="new-password" minLength="8" required />
-          <label htmlFor="join-password-confirm">Confirm password</label>
-          <input id="join-password-confirm" name="confirmPassword" type="password" autoComplete="new-password" minLength="8" required />
-          <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Sending code…' : 'Create account'}</button>
-          <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
-        </form>
-        <p className="auth-modal__switch">Already have an account? <button type="button" onClick={() => { setAuthError(''); setAuthModal('signin'); }}>Sign in</button></p>
+      <div className="auth-modal__split">
+        <div className="auth-modal__panel">
+          <button className="auth-modal__close" type="button" aria-label="Close join now" onClick={() => setAuthModal('')}>×</button>
+          <img className="auth-modal__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
+          <p className="eyebrow eyebrow--small">CREATE YOUR ACCOUNT</p>
+          <h2 id="join-now-title">Join now</h2>
+          <p className="auth-modal__intro">Create your account to get started. You must be 18 or older to use Vyrobet.</p>
+          <form className="auth-form" onSubmit={handleJoin}>
+            <label htmlFor="join-name">Full name</label>
+            <input id="join-name" name="name" type="text" autoComplete="name" required />
+            <label htmlFor="join-email">Email address</label>
+            <input id="join-email" name="email" type="email" autoComplete="email" required />
+            <label htmlFor="join-mobile">Mobile number</label>
+            <input id="join-mobile" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0712 345 678" required />
+            <label htmlFor="join-password">Password</label>
+            <input id="join-password" name="password" type="password" autoComplete="new-password" minLength="8" required />
+            <label htmlFor="join-password-confirm">Confirm password</label>
+            <input id="join-password-confirm" name="confirmPassword" type="password" autoComplete="new-password" minLength="8" required />
+            <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Sending code…' : 'Create account'}</button>
+            <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
+          </form>
+          <p className="auth-modal__switch">Already have an account? <button type="button" onClick={() => { setAuthError(''); setAuthModal('signin'); }}>Sign in</button></p>
+        </div>
+        <div className="auth-modal__promo">
+          <div className="auth-modal__promo-header">
+            <div className="auth-modal__promo-brand">VYROBET</div>
+            <h3 className="auth-modal__promo-title">Your bets. Your pace.</h3>
+            <p className="auth-modal__promo-subtitle">Pick up live matches, casino games, and your balance exactly where you left off.</p>
+          </div>
+          <div className="auth-modal__promo-content">
+            <div className="auth-modal__promo-slip">
+              <div className="auth-modal__promo-slip-header">
+                <span className="auth-modal__promo-slip-title">Bet slip</span>
+                <span className="auth-modal__promo-slip-badge">3 picks</span>
+              </div>
+              <div className="auth-modal__promo-picks">
+                <div className="auth-modal__promo-pick">
+                  <div className="auth-modal__promo-pick-info">
+                    <div className="auth-modal__promo-pick-match">Gor Mahia v AFC Leopards</div>
+                    <div className="auth-modal__promo-pick-market">Home win</div>
+                  </div>
+                  <div className="auth-modal__promo-pick-odds">2.10</div>
+                </div>
+                <div className="auth-modal__promo-pick">
+                  <div className="auth-modal__promo-pick-info">
+                    <div className="auth-modal__promo-pick-match">Arsenal v Chelsea</div>
+                    <div className="auth-modal__promo-pick-market">Over 2.5</div>
+                  </div>
+                  <div className="auth-modal__promo-pick-odds">1.65</div>
+                </div>
+                <div className="auth-modal__promo-pick">
+                  <div className="auth-modal__promo-pick-info">
+                    <div className="auth-modal__promo-pick-match">Lakers v Celtics</div>
+                    <div className="auth-modal__promo-pick-market">Lakers</div>
+                  </div>
+                  <div className="auth-modal__promo-pick-odds">1.72</div>
+                </div>
+              </div>
+              <div className="auth-modal__promo-slip-footer">
+                <div className="auth-modal__promo-slip-row">
+                  <span className="auth-modal__promo-slip-label">Total odds</span>
+                  <span className="auth-modal__promo-slip-value">6.68</span>
+                </div>
+                <div className="auth-modal__promo-slip-win">
+                  <span className="auth-modal__promo-slip-win-label">Potential return</span>
+                  <span className="auth-modal__promo-slip-win-amount">KES 6,680</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="auth-modal__promo-footer">
+            <div className="auth-modal__promo-feature">
+              <div className="auth-modal__promo-feature-icon">⚡</div>
+              <div className="auth-modal__promo-feature-text">
+                <span className="auth-modal__promo-feature-title">Instant deposits</span>
+                <span className="auth-modal__promo-feature-desc">M-PESA</span>
+              </div>
+            </div>
+            <div className="auth-modal__promo-feature">
+              <div className="auth-modal__promo-feature-icon">📱</div>
+              <div className="auth-modal__promo-feature-text">
+                <span className="auth-modal__promo-feature-title">M-PESA</span>
+                <span className="auth-modal__promo-feature-desc">Pay & win</span>
+              </div>
+            </div>
+            <div className="auth-modal__promo-feature">
+              <div className="auth-modal__promo-feature-icon">🎯</div>
+              <div className="auth-modal__promo-feature-text">
+                <span className="auth-modal__promo-feature-title">Live 24/7</span>
+                <span className="auth-modal__promo-feature-desc">Support</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </Dialog>
     <Dialog open={authModal === 'confirm'} onClose={() => {}} className="auth-modal" labelledBy="email-confirmation-title">
