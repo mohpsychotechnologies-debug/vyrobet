@@ -32,7 +32,7 @@ function kickoffTime(match) {
   return Date.parse(String(match.start_time || '').replace(' ', 'T'));
 }
 
-export function buildVirtualLeagueQueue(selectedFixtures, providerFixtures, category, now = Date.now()) {
+export function buildVirtualLeagueQueue(selectedFixtures, providerFixtures, category, now = Date.now(), cycle = 0) {
   const queue = [];
   const seenIds = new Set();
   const append = (match) => {
@@ -51,7 +51,17 @@ export function buildVirtualLeagueQueue(selectedFixtures, providerFixtures, cate
         return isVirtualLeagueFixture(category, match) && Number.isFinite(start) && start > now;
       })
       .sort((left, right) => kickoffTime(left) - kickoffTime(right));
-    upcoming.forEach((match) => {
+
+    // Shuffle with a cycle-based seed so each round has a different fixture order
+    const shuffled = [...upcoming];
+    let seed = (cycle * 2654435761 + 1013904223) >>> 0;
+    const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+
+    shuffled.forEach((match) => {
       if (queue.length < MIN_UPCOMING_VIRTUAL_FIXTURES && queue.length < MAX_VIRTUAL_FIXTURES) append(match);
     });
   }

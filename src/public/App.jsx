@@ -1130,7 +1130,7 @@ function App() {
       const retainedFixtures = [...selectedFixtures, ...cachedFixtures];
       let providerFixtures = [];
       let fillError = '';
-      if (buildVirtualLeagueQueue(retainedFixtures, [], category).length < MIN_UPCOMING_VIRTUAL_FIXTURES) {
+      if (buildVirtualLeagueQueue(retainedFixtures, [], category, Date.now(), cycle).length < MIN_UPCOMING_VIRTUAL_FIXTURES) {
         setLeagueStatus('Loading upcoming fixtures for this league…');
         try {
           const response = await fetch('/api/events/all', {
@@ -1148,7 +1148,7 @@ function App() {
         }
       }
       if (requestId !== leagueLoadSequence.current) return;
-      const fixtures = buildVirtualLeagueQueue(retainedFixtures, providerFixtures, category);
+      const fixtures = buildVirtualLeagueQueue(retainedFixtures, providerFixtures, category, Date.now(), cycle);
       const selectedIds = new Set(selectedFixtures.map(virtualFixtureId).filter(Boolean));
       const selectedSet = new Set(selectedFixtures);
       const autoFilledFixtures = fixtures.filter((fixture) => (
@@ -1398,8 +1398,10 @@ function App() {
       const nextCycle = virtualCycle + 1;
       try { sessionStorage.setItem(`vyrobet-virtual-cycle:${leagueCategory}`, String(nextCycle)); } catch { /* Session storage is optional. */ }
       setVirtualCycle(nextCycle);
+      // Reload league fixtures so the next round gets a freshly shuffled set of matchups
+      loadLeague(leagueCategory);
     }, 10000);
-  }, [page, leagueCategory, virtualCycle, leagueMatches, virtualSessions, virtualTick, adminState.vyroLeague?.rotationMode]);
+  }, [page, leagueCategory, virtualCycle, leagueMatches, virtualSessions, virtualTick, adminState.vyroLeague?.rotationMode, loadLeague]);
 
   const loadJackpotResults = async (type) => {
     const games = adminState[type]?.games || [];
