@@ -177,7 +177,7 @@ h1 span { background: linear-gradient(120deg, #d757ff 0%, #6b9aff 50%, #39d98a 1
 .hero__dot[aria-current="true"]::before { width: 16px; background: #d7a5ff; }
 .hero__announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 
-.content-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 23px; max-width: 1260px; margin: 0 auto; padding: 36px 0 56px; }
+.content-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 23px; max-width: 1260px; margin: 0 auto; padding: 36px 5.5% 56px; }
 .section-label, .eyebrow--small { color: #9c8daa; font-size: 9px; letter-spacing: .14em; }
 .section-label { margin: 4px 0 14px 10px; }
 .sports-sidebar { position: sticky; top: 16px; align-self: start; display: flex; flex-direction: column; gap: 5px; }
@@ -424,7 +424,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .bet-slip-modal--league .empty-slip__icon { border-color: #a45cd0; background: #2a1938; box-shadow: 0 0 24px #a23fe522; }
 .bet-slip-modal--league .slip-note { color: #a99bb4; }
 
-.promotions-section { max-width: 1260px; margin: 0 auto; padding: 34px 0 40px; }
+.promotions-section { max-width: 1260px; margin: 0 auto; padding: 34px 5.5% 40px; }
 .promotions-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 15px; }
 .promotions-heading .eyebrow { margin-bottom: 5px; }
 .promotions-heading h2 { margin: 0; font: 600 22px var(--display); letter-spacing: -.03em; }
@@ -1006,7 +1006,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 :focus-visible { outline: 2px solid #7fa2ff; outline-offset: 3px; }
 
 @media (max-width: 1320px) {
-  .content-layout, .promotions-section, .casino-section, .collection-section { margin-right: 5.5%; margin-left: 5.5%; }
+  .promotions-section, .casino-section, .collection-section { margin-right: 5.5%; margin-left: 5.5%; }
 }
 @media (min-width: 1051px) and (max-width: 1270px) {
   .event-tools { grid-template-columns: minmax(0, 1fr); }
@@ -1060,7 +1060,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
     gap: 0;
     min-height: 0;
     overflow: hidden;
-    padding: 12px 5% 0;
+    padding: 12px 4% 0;
   }
   body.mobile-sports-scroll .sports-main, body.mobile-live-scroll .sports-main {
     display: flex;

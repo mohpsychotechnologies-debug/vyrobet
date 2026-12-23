@@ -17,7 +17,7 @@ import {
 import { getRegistrationBonusEligibility } from './registration-bonus.js';
 import { incrementLeaderboardBet, fetchLeaderboard, fetchUserLeaderboardPosition } from '../shared/leaderboard.js';
 
-const RESULTS_URL = 'https://api.pushvault.shop/api/v1/sports/results';
+const RESULTS_URL = '/api/results';
 const PAGE_SIZE = 20;
 const HISTORY_CACHE_TTL = { live: 30000, results: 60000 };
 const historyCache = { live: new Map(), results: new Map() };
