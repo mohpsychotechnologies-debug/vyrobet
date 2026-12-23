@@ -1270,9 +1270,8 @@ function App() {
       const r3 = next(); // away goals
       const r4 = next(); // extra variation
 
-      // Realistic score distribution
-      // Outcome: 45% home win, 25% draw, 30% away win
-      const outcome = r1 < 0.45 ? '1' : r1 < 0.70 ? 'X' : '2';
+      // Equal distribution - 33% each so outcomes are unpredictable
+      const outcome = r1 < 0.333 ? '1' : r1 < 0.666 ? 'X' : '2';
 
       // Goals: weighted toward low scores (0-3)
       const goalWeights = [0.20, 0.35, 0.25, 0.12, 0.05, 0.03]; // 0,1,2,3,4,5
