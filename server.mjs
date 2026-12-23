@@ -581,7 +581,8 @@ async function getAllFutureSportFixtures(sportId) {
 }
 
 async function getAllSportsFixtures(day) {
-  const results = await mapWithConcurrency(sportsCatalog, 2, async (sport) => ({
+  // Increased concurrency from 2 to 6 for faster parallel loading
+  const results = await mapWithConcurrency(sportsCatalog, 6, async (sport) => ({
     sport,
     fixtures: day
       ? { ...(await getAllSportFixtures(day, sport.id)), fixtureDayCount: 1 }
@@ -856,9 +857,19 @@ async function handleAllEvents(requestUrl, response) {
     return;
   }
 
+  // Add server-side caching to avoid repeated API calls
+  const cacheKey = `all-events:${day || 'future'}`;
+  const cached = apiResponseCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    response.setHeader('X-Cache', 'HIT');
+    response.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    sendJson(response, 200, cached.data);
+    return;
+  }
+
   try {
     const result = await getAllSportsFixtures(day);
-    sendJson(response, 200, {
+    const responseData = {
       status_code: 200,
       data: {
         matches: result.matches,
@@ -867,7 +878,17 @@ async function handleAllEvents(requestUrl, response) {
         fixture_day_count: result.fixtureDayCount,
         meta: { total: result.matches.length },
       },
+    };
+    
+    // Cache for 60 seconds
+    apiResponseCache.set(cacheKey, {
+      data: responseData,
+      expiresAt: Date.now() + FIXTURES_CACHE_TTL,
     });
+    
+    response.setHeader('X-Cache', 'MISS');
+    response.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    sendJson(response, 200, responseData);
   } catch (error) {
     console.error('All-sports fixtures request failed:', error);
     sendJson(response, 502, { error: 'Unable to load fixtures across all sports.' });
