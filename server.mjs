@@ -874,6 +874,26 @@ async function handleAllEvents(requestUrl, response) {
   }
 }
 
+async function handleResults(requestUrl, response) {
+  const date = String(requestUrl.searchParams.get('date') || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    sendJson(response, 400, { error: 'Invalid or missing date parameter. Use YYYY-MM-DD format.' });
+    return;
+  }
+  try {
+    const upstream = await fetch(
+      `https://api.pushvault.shop/api/v1/sports/results?date=${encodeURIComponent(date)}`,
+      { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) }
+    );
+    const payload = await upstream.json();
+    response.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    sendJson(response, upstream.status, payload);
+  } catch (error) {
+    console.error('Results proxy error:', error);
+    sendJson(response, 502, { error: 'Results provider unavailable. Try again shortly.' });
+  }
+}
+
 async function handleVyroLeague(requestUrl, response) {
   const league = String(requestUrl.searchParams.get('league') || 'all').trim().toLowerCase();
   const leagueFilters = {
@@ -1390,7 +1410,7 @@ const server = createServer(async (request, response) => {
       await handleEvents(requestUrl, response, request);
       return;
     }
-    if (requestUrl.pathname === '/api/catalog' || requestUrl.pathname === '/api/events' || requestUrl.pathname === '/api/events/all' || requestUrl.pathname === '/api/vyro-league' || requestUrl.pathname === '/api/live' || requestUrl.pathname === '/api/casino/games') {
+    if (requestUrl.pathname === '/api/catalog' || requestUrl.pathname === '/api/events' || requestUrl.pathname === '/api/events/all' || requestUrl.pathname === '/api/vyro-league' || requestUrl.pathname === '/api/live' || requestUrl.pathname === '/api/casino/games' || requestUrl.pathname === '/api/results') {
       if (request.method !== 'GET') {
         response.setHeader('Allow', 'GET');
         sendJson(response, 405, { error: 'Method not allowed.' });
@@ -1401,6 +1421,7 @@ const server = createServer(async (request, response) => {
       else if (requestUrl.pathname === '/api/live') await handleLive(requestUrl, response);
       else if (requestUrl.pathname === '/api/events/all') await handleAllEvents(requestUrl, response);
       else if (requestUrl.pathname === '/api/vyro-league') await handleVyroLeague(requestUrl, response);
+      else if (requestUrl.pathname === '/api/results') await handleResults(requestUrl, response);
       else await handleEvents(requestUrl, response);
       return;
     }
