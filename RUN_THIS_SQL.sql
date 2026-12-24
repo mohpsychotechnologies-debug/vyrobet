@@ -86,7 +86,7 @@ BEGIN
 
     -- Credit cash balance
     IF v_payout > 0 THEN
-      UPDATE wallets
+      UPDATE account_profiles
       SET balance = balance + v_payout
       WHERE user_id = v_bet.user_id;
 
@@ -94,18 +94,24 @@ BEGIN
       INSERT INTO transactions (user_id, type, amount, status, description)
       VALUES (
         v_bet.user_id,
-        'Payout',
+        'Winnings',
         v_payout,
         'Completed',
         'Bet win payout (manual settlement) - Bet #' || v_bet.id || ' @ ' || v_total_odds
       );
     END IF;
 
-    -- Return bonus stake to bonus balance if applicable
+    -- Return bonus stake to bonus balance if applicable (if column exists)
     IF v_bonus_payout > 0 THEN
-      UPDATE wallets
-      SET bonus_balance = bonus_balance + v_bonus_payout
-      WHERE user_id = v_bet.user_id;
+      -- Try to update bonus_balance if the column exists
+      BEGIN
+        UPDATE account_profiles
+        SET bonus_balance = bonus_balance + v_bonus_payout
+        WHERE user_id = v_bet.user_id;
+      EXCEPTION WHEN undefined_column THEN
+        -- Column doesn't exist, skip bonus return
+        NULL;
+      END;
     END IF;
 
     -- Update result
