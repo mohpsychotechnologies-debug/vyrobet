@@ -40,7 +40,13 @@ const PROMOTIONS = [
     style: 'referral',
     poster: '/promotions/refer-and-earn.png',
     title: 'Refer & Win',
-    description: 'Earn KSh 10 for each friend who verifies their email. Weekly top three share KSh 1,500.',
+    description: 'Earn KSh 10 when a friend registers through your referral link and verifies their email. The weekly top three share KSh 1,500: KSh 750, KSh 450, and KSh 300.',
+    terms: [
+      'Your friend must register using your referral link and verify their email for the referral to qualify.',
+      'KSh 10 is credited for each successful, verified referral.',
+      'The weekly top-three prize pool is shared as KSh 750 for first place, KSh 450 for second, and KSh 300 for third.',
+      'Only valid referrals count; self-referrals, duplicate accounts, and fraudulent activity are not eligible.',
+    ],
     action: 'Open Refer & Win',
     destination: 'refer-and-win',
   },
@@ -49,7 +55,12 @@ const PROMOTIONS = [
     style: 'weekly-jackpot',
     poster: '/promotions/weekly-jackpot.png',
     title: 'Weekly Jackpot',
-    description: 'Make predictions in the weekly jackpot round. Check the jackpot page for current prizes and entry details.',
+    description: 'Predict the outcomes in the admin-selected weekly jackpot fixtures. Check the Jackpot page for the active round’s stake, prize, bonus threshold, and closing time.',
+    terms: [
+      'Complete and submit your predictions before the active weekly round closes.',
+      'The current entry stake, prize, fixture list, and bonus threshold are shown on the Jackpot page.',
+      'Predictions are assessed against the published results and the rules shown for that round.',
+    ],
     action: 'View weekly jackpot',
     destination: 'weekly-jackpot',
   },
@@ -58,7 +69,12 @@ const PROMOTIONS = [
     style: 'daily-jackpot',
     poster: '/promotions/daily-jackpot.png',
     title: 'Daily Jackpot',
-    description: 'Make predictions in the daily jackpot round. Check the jackpot page for current prizes and entry details.',
+    description: 'Predict the outcomes in the admin-selected daily jackpot fixtures. Check the Jackpot page for the active round’s stake, prize, bonus threshold, and closing time.',
+    terms: [
+      'Complete and submit your predictions before the active daily round closes.',
+      'The current entry stake, prize, fixture list, and bonus threshold are shown on the Jackpot page.',
+      'Predictions are assessed against the published results and the rules shown for that round.',
+    ],
     action: 'View daily jackpot',
     destination: 'daily-jackpot',
   },
@@ -67,7 +83,13 @@ const PROMOTIONS = [
     style: 'casino',
     poster: '/promotions/deposit-99-spins.png',
     title: 'Deposit KSh 99, get 20 spins',
-    description: 'Reward crediting is not available yet.',
+    description: 'New users who register and deposit KSh 99 receive 20 free spins on either Aviator or Pilot.',
+    terms: [
+      'Available to new users who register for a VyroBet account.',
+      'Make a KSh 99 deposit to qualify.',
+      'Eligible users receive 20 free spins on either Aviator or Pilot.',
+      'Free spins are promotional and are subject to the rules of the game they are credited to.',
+    ],
     action: 'Open deposit',
     destination: 'deposit',
   },
@@ -76,7 +98,12 @@ const PROMOTIONS = [
     style: 'responsible',
     poster: '/promotions/download-app-spins.png',
     title: 'Download the app, unlock 10 spins',
-    description: 'This offer is not available yet.',
+    description: 'Download the official VyroBet app to qualify for 10 free spins. See the terms below for offer details.',
+    terms: [
+      'Download the official VyroBet app to qualify for 10 free spins.',
+      'The free spins are a promotional reward, not cash.',
+      'Any game or validity conditions shown with the reward apply.',
+    ],
     action: 'Get the app',
     destination: 'app',
   },
@@ -85,7 +112,13 @@ const PROMOTIONS = [
     style: 'sports',
     poster: '/promotions/registration-bonus.png',
     title: 'Register an account and get KSh 20',
-    description: 'KSh 20 sportsbook bonus after email confirmation. See Terms & Conditions.',
+    description: 'New users receive a one-time KSh 20 sportsbook bonus after confirming their email. Use it on qualifying accumulator bets with at least five fixtures, each at odds of 2.00 or higher.',
+    terms: [
+      'New accounts receive one KSh 20 bonus after email confirmation by OTP.',
+      'Bonus-funded bets must use the bonus balance only and include at least five different fixtures, each with odds of 2.00 or higher.',
+      'The bonus stake is not returned on a win; winnings equal to the profit are credited to the cash balance. A voided bet returns the bonus stake.',
+      'Bonus funds cannot be withdrawn or used for SRL, virtual, jackpot, or casino bets.',
+    ],
     action: 'Join now',
     destination: 'join',
   },
@@ -554,7 +587,7 @@ function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance,
   const bonusQualification = getRegistrationBonusEligibility(picks);
   const bonusStakeValid = Number(stake) > 0 && Number(stake) <= bonusBalance;
   return <aside className={`bet-slip ${className}`}>
-    <div className="bet-slip__heading"><h2>Bet slip</h2><span className="bet-count">{picks.length}</span><div className="bet-slip__actions">{picks.length > 0 && onShare && <button className="slip-share" type="button" onClick={onShare} title="Share bet slip">↗</button>}<button className="slip-clear bet-slip__clear" type="button" onClick={clear} disabled={!picks.length}>Clear</button></div></div>
+    <div className="bet-slip__heading"><h2>Bet slip</h2><span className="bet-count">{picks.length}</span><div className="bet-slip__actions">{picks.length > 0 && onShare && <button className="slip-share" type="button" onClick={onShare} aria-label="Share bet slip" title="Share bet slip"><span aria-hidden="true">↗</span><span>Share bet slip</span></button>}<button className="slip-clear bet-slip__clear" type="button" onClick={clear} disabled={!picks.length}>Clear</button></div></div>
     {!picks.length ? <div className="empty-slip"><div className="empty-slip__icon">＋</div><strong>Your slip is empty</strong><p>Choose an outcome to add a selection.</p></div> : <div className="slip-content">
       <div className="slip-picks">{picks.map((pick) => <div className="slip-pick" key={pick.matchId}><div className="slip-pick__details"><span className="slip-pick__event">{pick.match}</span><span className="slip-pick__market">{pick.marketName}</span><strong>{pick.pick}</strong></div><span className="slip-pick__odds">{Number(pick.odds).toFixed(2)}</span><button className="remove-pick" type="button" aria-label={`Remove ${pick.pick} from bet slip`} onClick={() => removePick(pick.matchId)}>×</button></div>)}</div>
       <label className="stake-label" htmlFor="stake">Stake</label><div className="stake-input"><span>KSh</span><input id="stake" type="number" min="1" step="1" max={useRegistrationBonus ? bonusBalance : balance} value={stake} onChange={(event) => setStake(event.target.value)} inputMode="decimal" /></div>
@@ -634,10 +667,17 @@ function App() {
   const [fixtureDays, setFixtureDays] = useState([]);
   const [competitionId, setCompetitionId] = useState('all');
   const [matches, setMatches] = useState([]);
+  const [popularUpcomingMatches, setPopularUpcomingMatches] = useState([]);
+  const [popularUpcomingLoading, setPopularUpcomingLoading] = useState(false);
+  const [popularUpcomingError, setPopularUpcomingError] = useState('');
+  const [popularRefreshKey, setPopularRefreshKey] = useState(0);
+  const [popularSlideIndex, setPopularSlideIndex] = useState(0);
+  const [popularAutoplayPaused, setPopularAutoplayPaused] = useState(false);
   const [feedStatus, setFeedStatus] = useState('Loading available sports and leagues…');
   const [eventsLoading, setEventsLoading] = useState(false);
   const [liveCount, setLiveCount] = useState('—');
   const [fixtureLimit, setFixtureLimit] = useState(PAGE_SIZE);
+  const fixtureLoadMoreRef = useRef(null);
   const [liveResults, setLiveResults] = useState([]);
   const [resultDate, setResultDate] = useState(providerDay());
   const [resultStatus, setResultStatus] = useState('Choose a date and load provider-confirmed full-time results.');
@@ -2325,11 +2365,86 @@ function App() {
     const compMatch = competitionId === 'all' || String(match.competition_id || '') === String(competitionId);
     return (selectedStatus === 'All' || status === selectedStatus) && compMatch;
   });
-
-  const loadMoreFixtures = (event) => {
-    const remaining = event.currentTarget.scrollHeight - event.currentTarget.scrollTop - event.currentTarget.clientHeight;
-    if (remaining < 180 && fixtureLimit < visibleMatches.length) setFixtureLimit((value) => value + PAGE_SIZE);
+  const needsIndependentPopularFixtures = Boolean(day || sportId || selectedStatus === 'Live');
+  const popularFixtureSource = needsIndependentPopularFixtures ? popularUpcomingMatches : matches;
+  const popularFixtureMatches = popularFixtureSource.filter((match) => {
+    const competition = String(match.competition_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return matchStatus(match) !== 'Finished'
+      && (competition.includes('premierleague') || competition === 'epl' || competition.includes('seriea') || competition.includes('laliga') || competition.includes('bundesliga') || competition.includes('europa'));
+  }).slice(0, 12);
+  const activePopularSlide = popularFixtureMatches.length ? popularSlideIndex % popularFixtureMatches.length : 0;
+  const movePopularSlide = (direction) => {
+    if (!popularFixtureMatches.length) return;
+    setPopularSlideIndex((index) => (index + direction + popularFixtureMatches.length) % popularFixtureMatches.length);
   };
+  useEffect(() => {
+    if (page !== 'sports' || popularAutoplayPaused || popularFixtureMatches.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const timer = window.setInterval(() => {
+      setPopularSlideIndex((index) => (index + 1) % popularFixtureMatches.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [page, popularAutoplayPaused, popularFixtureMatches.length]);
+
+  useEffect(() => {
+    if (page !== 'sports' || !needsIndependentPopularFixtures) return undefined;
+    let active = true;
+    const controller = new AbortController();
+    setPopularUpcomingLoading(true);
+    setPopularUpcomingError('');
+    fetch('/api/events/all', { headers: { Accept: 'application/json' }, signal: controller.signal })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'The upcoming fixtures request failed.');
+        if (payload.status_code !== 200 || !Array.isArray(payload.data?.matches)) {
+          throw new Error('The sports API returned an unexpected upcoming fixtures response.');
+        }
+        return payload.data.matches;
+      })
+      .then((upcomingMatches) => {
+        if (active) setPopularUpcomingMatches(upcomingMatches);
+      })
+      .catch((error) => {
+        if (!active || error.name === 'AbortError') return;
+        console.error('Unable to load upcoming top-league fixtures:', error);
+        setPopularUpcomingError('Could not refresh the upcoming top-league fixtures.');
+      })
+      .finally(() => {
+        if (active) setPopularUpcomingLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [page, needsIndependentPopularFixtures, popularRefreshKey]);
+
+  useEffect(() => {
+    if (page !== 'sports') return undefined;
+    let timer;
+    const scheduleNextDailyRefresh = () => {
+      const [year, month, dayValue] = providerDay().split('-').map(Number);
+      const nextProviderMidnight = Date.UTC(year, month - 1, dayValue + 1) - (3 * 60 * 60 * 1000);
+      timer = window.setTimeout(() => {
+        setCatalogReload((value) => value + 1);
+        setPopularRefreshKey((value) => value + 1);
+        scheduleNextDailyRefresh();
+      }, Math.max(1000, nextProviderMidnight - Date.now()));
+    };
+    scheduleNextDailyRefresh();
+    return () => window.clearTimeout(timer);
+  }, [page]);
+
+  useEffect(() => {
+    if ((page !== 'sports' && page !== 'live') || eventsLoading || fixtureLimit >= visibleMatches.length) return undefined;
+    const sentinel = fixtureLoadMoreRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setFixtureLimit((current) => Math.min(current + PAGE_SIZE, visibleMatches.length));
+      }
+    }, { rootMargin: '250px 0px' });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [page, eventsLoading, fixtureLimit, visibleMatches.length]);
 
   // On mobile, toggle mobile-sports-scroll based on scroll position relative to the hero
   useEffect(() => {
@@ -2402,6 +2517,7 @@ function App() {
     { kicker: 'CASINO OFFER', title: <>Deposit <span>KSh 99</span><br />Get 20 spins.</>, body: 'Deposit and unlock bonus spins on select games.', trust: '', actions: [['View promotions', 'promotions'], ['Visit the casino', 'casino']], className: 'deposit' },
     { kicker: 'APP OFFER', title: <>Download the app.<br /><span>Unlock 10 spins.</span></>, body: 'Get the Vyrobet app and claim your free spins.', trust: '', actions: [['Get the app', 'app'], ['View promotions', 'promotions']], className: 'app' },
     { kicker: 'REGISTRATION BONUS', title: <>Register an account.<br /><span>Get KSh 20.</span></>, body: 'Sign up and confirm your email to get KSh 20 bonus.', trust: '', actions: [['Join now', 'join'], ['Explore sports', 'sports']], className: 'register' },
+    { kicker: 'REFER & EARN', title: <>Invite friends.<br /><span>Earn KSh 10.</span></>, body: 'Earn KSh 10 when a friend registers through your referral link and verifies their email. Weekly top three share KSh 1,500.', trust: '', actions: [['View offer', 'refer-promo'], ['Refer & Earn', 'refer-and-win']], className: 'referral' },
   ];
   useEffect(() => {
     if (page !== 'sports' || heroPaused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
@@ -2501,6 +2617,10 @@ function App() {
       setAuthModal('join');
       return;
     }
+    if (destination === 'refer-promo') {
+      openPromotion('refer-and-earn');
+      return;
+    }
     if (destination === 'refer-and-win') {
       setAccountTab('referrals');
       openPage('account');
@@ -2576,11 +2696,11 @@ function App() {
     </header>
 
     {page === 'sports' && <section className="hero" aria-label="Vyrobet highlights" aria-roledescription="carousel">
-      <article className={`hero__slide hero__slide--${heroContent[heroIndex].className} is-active`} aria-roledescription="slide" aria-label={`${heroIndex + 1} of 6: ${heroContent[heroIndex].kicker}`}>
+      <article className={`hero__slide hero__slide--${heroContent[heroIndex].className} is-active`} aria-roledescription="slide" aria-label={`${heroIndex + 1} of ${heroContent.length}: ${heroContent[heroIndex].kicker}`}>
         <div className="hero__copy"><p className="eyebrow"><span className="eyebrow__line" />{heroContent[heroIndex].kicker}</p><h1>{heroContent[heroIndex].title}</h1><p className="hero__text">{heroContent[heroIndex].body}</p><div className="hero__actions">{heroContent[heroIndex].actions.map(([label, dest]) => <button key={label} className={`button button--${dest === heroContent[heroIndex].actions[0][1] ? 'primary' : 'glass'} button--large`} type="button" onClick={() => goTo(dest)}>{label}</button>)}</div>{heroContent[heroIndex].trust && <div className="hero__trust"><span>✦</span> {heroContent[heroIndex].trust}</div>}</div>
         <div className="hero-art" aria-hidden="true"><div className="hero-art__orb" /><div className="hero-art__ring hero-art__ring--one" /><div className="hero-art__ring hero-art__ring--two" /><div className="hero-art__ball">V</div><div className="hero-art__label"><span className="live-dot" /> IT’S GAME TIME</div></div>
       </article>
-      <div className="hero__controls" role="group" aria-label="Hero slider controls"><button className="hero__arrow" type="button" aria-label="Previous highlight" onClick={() => setHeroIndex((heroIndex + 5) % 6)}>‹</button><button className="hero__autoplay-toggle" type="button" aria-label={heroPaused ? 'Play slider' : 'Pause slider'} aria-pressed={heroPaused} hidden={window.matchMedia('(prefers-reduced-motion: reduce)').matches} onClick={() => setHeroPaused((value) => !value)}>{heroPaused ? '▶' : 'Ⅱ'}</button><div className="hero__dots" role="group" aria-label="Choose a highlight">{heroContent.map((item, index) => <button key={item.className} className="hero__dot" type="button" aria-label={`Show ${item.kicker}`} aria-current={index === heroIndex} onClick={() => setHeroIndex(index)} />)}</div><button className="hero__arrow" type="button" aria-label="Next highlight" onClick={() => setHeroIndex((heroIndex + 1) % 6)}>›</button></div>
+      <div className="hero__controls" role="group" aria-label="Hero slider controls"><button className="hero__arrow" type="button" aria-label="Previous highlight" onClick={() => setHeroIndex((heroIndex + heroContent.length - 1) % heroContent.length)}>‹</button><button className="hero__autoplay-toggle" type="button" aria-label={heroPaused ? 'Play slider' : 'Pause slider'} aria-pressed={heroPaused} hidden={window.matchMedia('(prefers-reduced-motion: reduce)').matches} onClick={() => setHeroPaused((value) => !value)}>{heroPaused ? '▶' : 'Ⅱ'}</button><div className="hero__dots" role="group" aria-label="Choose a highlight">{heroContent.map((item, index) => <button key={item.className} className="hero__dot" type="button" aria-label={`Show ${item.kicker}`} aria-current={index === heroIndex} onClick={() => setHeroIndex(index)} />)}</div><button className="hero__arrow" type="button" aria-label="Next highlight" onClick={() => setHeroIndex((heroIndex + 1) % heroContent.length)}>›</button></div>
     </section>}
 
     {page === 'promotions' && <section className="promotions-section" aria-labelledby="promotions-title">
@@ -2616,6 +2736,10 @@ function App() {
         <div className="promotion-card__content">
           <p className="eyebrow eyebrow--small">FEATURED OFFER</p>
           <p className="promotion-card__description">{currentPromotion.description}</p>
+          {currentPromotion.terms && <div className="promotion-detail__terms">
+            <h3>Terms &amp; Conditions</h3>
+            <ul>{currentPromotion.terms.map((term) => <li key={term}>{term}</li>)}</ul>
+          </div>}
           <button className="button button--primary promotion-card__button" type="button" onClick={() => goTo(currentPromotion.destination)}>{currentPromotion.action}</button>
           <button className="promotion-detail__back" type="button" onClick={() => openPage('promotions')}>Back to all promotions</button>
         </div>
@@ -2762,9 +2886,24 @@ function App() {
 
     {page === 'app' && <section className="app-install-section"><div className="app-install-card"><p className="eyebrow eyebrow--small">VYROBET APP</p><h2>Take Vyrobet with you</h2><p className="app-install-card__intro">Install Vyrobet on your phone for quick access from your home screen.</p>{installPrompt && <button className="button button--primary app-install-button" type="button" onClick={installApp} disabled={appInstallDisabled}>Install Vyrobet</button>}<p className="app-install-status" role="status" aria-live="polite">{installStatus}</p><div className="app-install-steps"><article><strong>Android</strong><p>In Chrome, open the browser menu and choose Install app or Add to Home screen.</p></article><article><strong>iPhone or iPad</strong><p>In Safari, tap Share, then choose Add to Home Screen.</p></article></div><p className="app-install-card__note">Vyrobet is a web app and requires an internet connection. No separate APK download is available.</p></div></section>}
 
-    {(page === 'sports' || page === 'live') && <section className="content-layout" aria-label="Sportsbook events">
+    {(page === 'sports' || page === 'live') && <section className={`content-layout${page === 'sports' ? ' content-layout--sports' : ''}`} aria-label="Sportsbook events">
       <button className="sports-sidebar-backdrop" type="button" aria-label="Close sports menu" hidden={!mobileSidebar} onClick={() => setMobileSidebar(false)} />
       <aside className={`sports-sidebar${mobileSidebar ? ' is-open' : ''}`} aria-label="Available sports" aria-hidden={mobileSidebar ? 'false' : undefined}>
+        {page === 'sports' && <section className="popular-fixtures" aria-label="Popular sportsbook fixtures">
+          <div className="popular-fixtures__heading">
+            <div><p className="eyebrow eyebrow--small">UPCOMING FIXTURES</p><h3>Top leagues</h3></div>
+            <div className="popular-fixtures__controls">
+              <button type="button" aria-label="Previous popular fixture" disabled={popularFixtureMatches.length < 2} onClick={() => movePopularSlide(-1)}>‹</button>
+              <span aria-live="off">{popularFixtureMatches.length ? `${activePopularSlide + 1} / ${popularFixtureMatches.length}` : '—'}</span>
+              {!window.matchMedia('(prefers-reduced-motion: reduce)').matches && <button type="button" aria-label={popularAutoplayPaused ? 'Resume popular fixtures autoplay' : 'Pause popular fixtures autoplay'} aria-pressed={popularAutoplayPaused} title={popularAutoplayPaused ? 'Resume automatic slides' : 'Pause automatic slides'} disabled={popularFixtureMatches.length < 2} onClick={() => setPopularAutoplayPaused((paused) => !paused)}>{popularAutoplayPaused ? '▶' : 'Ⅱ'}</button>}
+              <button type="button" aria-label="Next popular fixture" disabled={popularFixtureMatches.length < 2} onClick={() => movePopularSlide(1)}>›</button>
+            </div>
+          </div>
+          {needsIndependentPopularFixtures && popularUpcomingError && <p className="popular-fixtures__empty" role="status">{popularUpcomingError}</p>}
+          {popularFixtureMatches.length
+            ? <div className="popular-fixtures__slide" key={`${popularFixtureMatches[activePopularSlide].parent_match_id || popularFixtureMatches[activePopularSlide].game_id || activePopularSlide}`}><EventCard match={popularFixtureMatches[activePopularSlide]} index={activePopularSlide} sport={{ id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} category="Sportsbook" oddsChanges={oddsChanges} /></div>
+            : <p className="popular-fixtures__empty">{(needsIndependentPopularFixtures ? popularUpcomingLoading : eventsLoading) ? 'Loading upcoming top-league fixtures…' : 'Upcoming matches across available fixture dates will appear here when available.'}</p>}
+        </section>}
         <div className="sports-sidebar__heading"><div className="section-label">SPORTS</div><button className="sports-sidebar__close" type="button" aria-label="Close sports menu" onClick={() => setMobileSidebar(false)}>×</button></div>
         <div className="sports-list" aria-label="Available sports">
           <button type="button" className={`sport-item${!sportId ? ' is-selected' : ''}`} onClick={() => chooseSport('')}><span>◈</span><span>All sports</span><span className="sport-count">{sportsCatalogCount}</span></button>
@@ -2775,7 +2914,7 @@ function App() {
         <div className="section-heading section-heading--fixtures"><div className="section-heading__title-row"><button className="sports-menu-toggle" type="button" aria-controls="sports-sidebar" aria-expanded={mobileSidebar} onClick={() => setMobileSidebar(true)}><span aria-hidden="true">☰</span><span>Sports</span></button><div><p className="eyebrow eyebrow--small">FIXTURES & ODDS</p><div className="competition-heading"><h2>{selectedStatus === 'Live' ? `${currentSport?.name || 'All sports'} · Live fixtures` : currentSport?.name || 'All sports'}</h2><span className="fixture-count" hidden={!matches.length}>{matches.length} fixtures</span></div></div></div>
           <div className="event-tools"><div className="event-filters" role="group" aria-label="Filter events"><button className={`filter-chip${selectedStatus === 'All' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('All')}>All</button><button className={`filter-chip${selectedStatus === 'Live' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Live')}><span className="live-dot" /> Live <span className="filter-count">{liveCount}</span></button><button className={`filter-chip${selectedStatus === 'Upcoming' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Upcoming')}>Upcoming</button></div>
             {page === 'live' && <div className="live-sport-filters" role="group" aria-label="Filter live games by sport"><button type="button" className={`live-sport-filter${!sportId ? ' is-active' : ''}`} aria-pressed={!sportId} onClick={() => chooseSport('')}>All</button>{catalog.map((sport) => <button key={sport.id} type="button" className={`live-sport-filter${String(sportId) === String(sport.id) ? ' is-active' : ''}`} aria-pressed={String(sportId) === String(sport.id)} onClick={() => chooseSport(sport.id)}>{sport.name}</button>)}</div>}
-            <div className="feed-controls feed-controls--league"><label htmlFor="competition-select">League</label><select id="competition-select" value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} disabled={!currentSport || !competitionOptions.length}><option value="all">{currentSport ? `All ${currentSport.name} leagues (${competitionOptions.length})` : 'Choose a sport first'}</option>{competitionOptions.map((competition) => <option value={competition.id} key={competition.id}>{competition.name}{competition.country ? ` · ${competition.country}` : ''} ({competition.matchCount})</option>)}</select></div>
+            <div className="feed-controls feed-controls--league"><label htmlFor="competition-select">League</label><select id="competition-select" value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} disabled={!currentSport || !competitionOptions.length}><option value="all">{currentSport ? `All ${currentSport.name} leagues (${competitionOptions.length})` : 'Choose sport'}</option>{competitionOptions.map((competition) => <option value={competition.id} key={competition.id}>{competition.name}{competition.country ? ` · ${competition.country}` : ''} ({competition.matchCount})</option>)}</select></div>
             {page !== 'live' && (() => {
               const today = providerDay();
               const todayDate = new Date(`${today}T00:00:00`);
@@ -2792,7 +2931,7 @@ function App() {
                 return { iso, dayName, dateNum, isToday: i === 0 };
               });
               return <div className="day-tabs" role="group" aria-label="Filter fixtures by day">
-                <button type="button" className={`day-tab${!day ? ' is-active' : ''}`} onClick={() => setDay('')}>All</button>
+                <button type="button" className={`day-tab${!day ? ' is-active' : ''}`} onClick={() => setDay('')}>All dates</button>
                 {weekDays.map(({ iso, dayName, dateNum, isToday }) => (
                   <button key={iso} type="button" className={`day-tab${day === iso ? ' is-active' : ''}`} onClick={() => setDay(iso)}>
                     <span className="day-tab__name">{isToday ? 'Today' : dayName}</span>
@@ -2801,28 +2940,23 @@ function App() {
                 ))}
               </div>;
             })()}
-            <div className="feed-controls feed-controls--date"><label htmlFor="event-day">Day</label><input id="event-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} /><button className="refresh-button" type="button" disabled={eventsLoading} onClick={() => setCatalogReload((value) => value + 1)}>Reload</button></div>
+            <div className="feed-controls feed-controls--date"><label htmlFor="event-day">Day</label><input id="event-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} /><button className="refresh-button" type="button" disabled={eventsLoading} onClick={() => { setCatalogReload((value) => value + 1); setPopularRefreshKey((value) => value + 1); }}>Reload</button></div>
           </div>
         </div>
         {page === 'live' && <div className="live-results-shortcut-row"><button className="live-results-shortcut" type="button" aria-controls="live-results" onClick={() => { setResultsModal(true); setResultDate((value) => value || providerDay()); }}>{'Full-time results'}<span className="live-results-shortcut__count">{sportsBookResults.length}</span><span aria-hidden="true">↓</span></button></div>}
-        <div className="event-list" aria-busy={eventsLoading} onScroll={loadMoreFixtures}>{eventsLoading ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>) : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} oddsChanges={oddsChanges} />)}{!eventsLoading && fixtureLimit < visibleMatches.length && <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>}</div>
+        <div className="event-list" aria-busy={eventsLoading}>
+          {eventsLoading
+            ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>)
+            : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} oddsChanges={oddsChanges} />)}
+          {!eventsLoading && fixtureLimit < visibleMatches.length && <>
+            <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>
+            <div className="fixture-load-sentinel" ref={fixtureLoadMoreRef} aria-hidden="true" />
+          </>}
+        </div>
         <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>
         <p className="preview-disclaimer">Place sportsbook bets using your account balance. Supported markets are settled automatically when final results are available.</p>
       </div>
-      {account.signedIn
-        ? <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} />
-        : <aside className="bet-slip bet-slip--auth-prompt">
-            <div className="bet-slip__auth-logo"><img src="/vyrobet-logo.png" alt="Vyrobet" /></div>
-            <div className="bet-slip__auth-body">
-              <strong>Log in to place bets</strong>
-              <p>Create a free account or log in to save selections and place bets on your favourite fixtures.</p>
-            </div>
-            <div className="bet-slip__auth-actions">
-              <button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button>
-              <button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Log in</button>
-            </div>
-          </aside>
-      }
+      {account.signedIn && <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} />}
     </section>}
 
     {page === 'casino' && <section className="casino-section"><div className="casino-banner"><div><p className="eyebrow eyebrow--small">YOUR NEXT FAVORITE GAME</p><h2>Casino games</h2><p>Sign in to launch supported titles securely in this page using your Vyrobet cash balance.</p></div><div className="casino-banner__chips" aria-hidden="true">♠　♦　♣　♥</div></div>
@@ -3226,6 +3360,16 @@ function App() {
             <img className="brand__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
           </a>
           <p>Kenya's fresh home for sports, live betting and casino. Fast M-PESA deposits, instant payouts, and odds that move with the game.</p>
+          <div className="footer-socials">
+            <strong>FOLLOW US</strong>
+            <div className="footer-socials__links">
+              <a className="footer-socials__link footer-socials__link--facebook" href="https://facebook.com/vyrobet" target="_blank" rel="noopener noreferrer" aria-label="VyroBet on Facebook" title="Facebook"><span aria-hidden="true">f</span></a>
+              <a className="footer-socials__link footer-socials__link--twitter" href="https://x.com/vyrobet" target="_blank" rel="noopener noreferrer" aria-label="VyroBet on Twitter / X" title="Twitter / X"><span aria-hidden="true">X</span></a>
+              <a className="footer-socials__link footer-socials__link--telegram" href="https://t.me/vyrobet" target="_blank" rel="noopener noreferrer" aria-label="VyroBet on Telegram" title="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 15 22l-4-9-9-4Z" /><path d="m22 2-11 11" /></svg></a>
+              <a className="footer-socials__link footer-socials__link--gmail" href="mailto:admin@vyrosocial.com" aria-label="Email VyroBet" title="Gmail"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></svg></a>
+              <a className="footer-socials__link footer-socials__link--instagram" href="https://instagram.com/vyrobet" target="_blank" rel="noopener noreferrer" aria-label="VyroBet on Instagram" title="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r=".75" fill="currentColor" stroke="none" /></svg></a>
+            </div>
+          </div>
         </div>
         <nav className="footer-links" aria-label="Play">
           <strong>PLAY</strong>
@@ -3284,16 +3428,16 @@ function App() {
 
     <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
       {[
-        ['sports', '⚽', 'Home'],
-        ['casino', '♠', 'Casino'],
-        ['wallet', '+', 'Wallet'],
-        ['jackpots', '★', 'Jackpots'],
-        ['vyro-league', 'V', 'League'],
-        ['profile', '👤', 'Profile'],
+        ['sports', <svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7" /><path d="M5 9v12h14V9M9 21v-7h6v7" /></svg>, 'Home'],
+        ['casino', <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" /><circle cx="8" cy="8" r="1" /><circle cx="16" cy="16" r="1" /><path d="m8 16 8-8" /></svg>, 'Casino'],
+        ['wallet', <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="15" rx="3" /><path d="M3 10h18M16 15h.01" /></svg>, 'Wallet'],
+        ['jackpots', <svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" /></svg>, 'Jackpots'],
+        ['profile', <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>, 'Profile'],
       ].map(([key, icon, label]) => <button
         key={key}
         type="button"
-        className={`mobile-bottom-nav__item${(key === 'profile' ? page === 'account' && accountTab === 'profile' : mobileMenuPage === key) ? ' is-active' : ''}${key === 'wallet' ? ' mobile-bottom-nav__item--wallet' : ''}${key === 'profile' ? ' mobile-bottom-nav__item--profile' : ''}`}
+        className={`mobile-bottom-nav__item${(key === 'profile' ? page === 'account' && accountTab === 'profile' : mobileMenuPage === key) ? ' is-active' : ''}${key === 'sports' ? ' mobile-bottom-nav__item--home' : ''}${key === 'wallet' ? ' mobile-bottom-nav__item--wallet' : ''}`}
+        aria-current={(key === 'profile' ? page === 'account' && accountTab === 'profile' : mobileMenuPage === key) ? 'page' : undefined}
         aria-label={key === 'wallet' ? 'Open wallet actions' : label}
         onClick={() => {
           if (key === 'wallet') {
@@ -3307,7 +3451,7 @@ function App() {
           }
           openPage(key);
         }}
-      ><span className="mobile-bottom-nav__icon">{icon}</span><span>{label}</span></button>)}
+      ><span className="mobile-bottom-nav__icon" aria-hidden="true">{icon}</span><span className="mobile-bottom-nav__label">{label}</span></button>)}
     </nav>
     {shouldShowSlip && picks.length > 0 && <button className="mobile-slip-bar" type="button" aria-controls="bet-slip-modal" aria-haspopup="dialog" onClick={() => setSlipModal(true)}><span className="mobile-slip-bar__details"><strong>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong><span>{useRegistrationBonus ? 'Potential winnings' : 'Potential return'} {kes(Number(stake) * (useRegistrationBonus ? Math.max(0, picks.reduce((value, pick) => value * Number(pick.odds || 1), 1) - 1) : picks.reduce((value, pick) => value * Number(pick.odds || 1), 1)))}</span></span><span className="mobile-slip-bar__action">View bet slip →</span></button>}
 
@@ -3815,12 +3959,48 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
     {accountTab === 'deposit' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">WALLET</p><h3>Deposit</h3><p className="account-panel__intro">Add funds to your account balance using the available payment options.</p><button className="button button--primary" type="button" onClick={() => openWallet('deposit')}>Open deposit form</button></div></div>}
     {accountTab === 'withdraw' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">WALLET</p><h3>Withdraw</h3><p className="account-panel__intro">Withdraw your winnings from KSh 100–50,000 per request and KSh 50,000 per day.</p><button className="button button--primary" type="button" onClick={() => openWallet('withdraw')}>Open withdrawal form</button></div></div>}
     {accountTab === 'transactions' && <div className="account-panel"><div className="account-card transaction-card"><div className="account-card__heading"><h3>Transactions</h3><span>{transactions.length} records</span></div><div className="account-table-wrap transaction-table-wrap"><table className="transaction-table"><thead><tr>{['Date','Type','Method','Phone','Amount','Status'].map((label) => <th key={label}>{label}</th>)}</tr></thead><tbody>{visibleTransactions.length ? visibleTransactions.map((item) => <tr key={item.id}>{[item.date,item.type,item.method,item.phoneNumber || '—',kes(item.amount),item.status].map((value,index) => <td key={index} data-label={['Date','Type','Method','Phone','Amount','Status'][index]}>{value}</td>)}</tr>) : <tr><td colSpan="6">No transactions yet.</td></tr>}</tbody></table></div><Pagination page={transactionPage} count={transactions.length} onChange={setTransactionPage} label="Transaction pages" /></div></div>}
-    {accountTab === 'bets' && <div className="account-panel"><div className="account-card bet-history-card"><div className="account-card__heading"><div><h3>Bet history</h3><span>{betFilter === 'All' ? `${normalBets.length} bets` : `${filteredBets.length} of ${normalBets.length} bets`}</span></div><label className="bet-history-filter" htmlFor="bet-history-filter">Filter<select id="bet-history-filter" value={betFilter} onChange={(event) => { setBetFilter(event.target.value); setAccountPage(1); }}><option>All</option><option>Pending</option><option>Won</option><option>Lost</option><option>Cancelled</option></select></label></div><div className="account-table-wrap bet-history-table-wrap"><table className="bet-history-table"><thead><tr><th>Date</th><th>Market</th><th>Selections</th><th>Stake</th><th>Status</th><th>Action</th></tr></thead><tbody>{visibleBets.length ? visibleBets.map((bet) => {
-      const expanded = expandedBetIds.includes(String(bet.id));
-      const selections = selectionsFor(bet);
-      const fixtureStarted = hasStartedBetFixture(bet);
-      return <FragmentRow key={bet.id}><tr><td data-label="Date">{bet.date}</td><td data-label="Market">{bet.market}</td><td data-label="Selections">{selections.length} selection{selections.length === 1 ? '' : 's'} <button className="bet-history-expand" type="button" aria-expanded={expanded} onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}>{expanded ? 'Hide' : 'View'}</button></td><td data-label="Stake">{kes(bet.stake)}{bet.bonus_stake > 0 && <small className="bet-history-bonus-tag">Bonus-funded</small>}</td><td data-label="Status"><span className={`bet-history-status ${bet.status === 'Won' ? 'is-won' : bet.status === 'Lost' ? 'is-lost' : bet.status === 'Cancelled' ? 'is-cancelled' : 'is-pending'}`}>{bet.status || 'Unknown'}</span></td><td data-label="Action">{bet.status === 'Pending' ? <button className="bet-history-delete" type="button" disabled={fixtureStarted} title={fixtureStarted ? 'At least one fixture has started; this bet cannot be deleted.' : undefined} onClick={() => deletePendingBet(bet)}>{fixtureStarted ? 'Locked' : 'Delete'}</button> : '—'}</td></tr>{expanded && <tr className="bet-history-details-row"><td className="bet-history-details-cell" colSpan="6"><div className="bet-history-summary"><div className="bet-history-summary__item"><span>Total odds</span><strong>{selections.reduce((total, item) => total * (Number(item.odds) || 1), 1).toFixed(2)}</strong></div><div className="bet-history-summary__item"><span>Total stake</span><strong>{kes(bet.stake)}</strong></div></div><div className="bet-history-selections">{selections.map((selection,index) => <div className="bet-history-selection" key={index}>{selection.home_team && <strong className="bet-history-selection__fixture">{selection.home_team} vs {selection.away_team}</strong>}{selection.market && <span className="bet-history-selection__market">{selection.market}</span>}<span className="bet-history-selection__pick">{selection.selection || selection.outcome_key || 'Selection unavailable'}{Number(selection.odds) > 0 ? ` @ ${Number(selection.odds).toFixed(2)}` : ''}</span><div className="bet-history-selection__meta"><span className="bet-history-selection__time">Kickoff · {formatStartTime(selection.start_time)}</span><span className="bet-history-selection__status">{legStatuses[`${bet.id}:${index}`] || (bet.status === 'Pending' ? 'Checking live/full-time result…' : `${bet.status} · ${bet.result || 'Result unavailable'}`)}</span></div></div>)}</div>{refreshWarning && <p className="bet-history-refresh-warning" role="status">{refreshWarning}</p>}</td></tr>}</FragmentRow>;
-    }) : <tr><td colSpan="6">{normalBets.length ? `No ${betFilter.toLowerCase()} bets.` : 'No bets yet.'}</td></tr>}</tbody></table></div><Pagination page={accountPage} count={filteredBets.length} onChange={setAccountPage} label="Bet history pages" /></div></div>}
+    {accountTab === 'bets' && <div className="account-panel">
+      <div className="account-card bet-history-card">
+        <div className="account-card__heading">
+          <div><h3>Bet history</h3><span>{betFilter === 'All' ? `${normalBets.length} bets` : `${filteredBets.length} of ${normalBets.length} bets`}</span></div>
+          <label className="bet-history-filter" htmlFor="bet-history-filter">Filter<select id="bet-history-filter" value={betFilter} onChange={(event) => { setBetFilter(event.target.value); setAccountPage(1); }}><option>All</option><option>Pending</option><option>Won</option><option>Lost</option><option>Cancelled</option></select></label>
+        </div>
+        <div className="account-table-wrap bet-history-table-wrap">
+          <table className="bet-history-table">
+            <thead><tr><th>Date</th><th>Market</th><th>Selections</th><th>Stake</th><th>Possible win</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>{visibleBets.length ? visibleBets.map((bet) => {
+              const expanded = expandedBetIds.includes(String(bet.id));
+              const selections = selectionsFor(bet);
+              const legOdds = selections.map((selection) => Number(selection.odds));
+              const stakeAmount = Number(bet.stake);
+              const oddsAvailable = legOdds.length > 0 && legOdds.every((odds) => Number.isFinite(odds) && odds > 0);
+              const combinedOdds = oddsAvailable ? legOdds.reduce((total, odds) => total * odds, 1) : NaN;
+              const possibleWin = Number.isFinite(combinedOdds) && Number.isFinite(stakeAmount)
+                ? stakeAmount * (bet.bonus_stake > 0 ? Math.max(combinedOdds - 1, 0) : combinedOdds)
+                : null;
+              const fixtureStarted = hasStartedBetFixture(bet);
+              return <FragmentRow key={bet.id}>
+                <tr>
+                  <td data-label="Date">{bet.date}</td>
+                  <td data-label="Market">{bet.market}</td>
+                  <td data-label="Selections">{selections.length} selection{selections.length === 1 ? '' : 's'} <button className="bet-history-expand" type="button" aria-expanded={expanded} onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}>{expanded ? 'Hide' : 'View'}</button></td>
+                  <td data-label="Stake">{kes(bet.stake)}{bet.bonus_stake > 0 && <small className="bet-history-bonus-tag">Bonus-funded</small>}</td>
+                  <td data-label="Possible win">{possibleWin === null ? 'Unavailable' : kes(possibleWin)}{possibleWin !== null && <small className="bet-history-potential-note">{bet.bonus_stake > 0 ? 'Profit only' : 'Includes stake'}</small>}</td>
+                  <td data-label="Status"><span className={`bet-history-status ${bet.status === 'Won' ? 'is-won' : bet.status === 'Lost' ? 'is-lost' : bet.status === 'Cancelled' ? 'is-cancelled' : 'is-pending'}`}>{bet.status || 'Unknown'}</span></td>
+                  <td data-label="Action">{bet.status === 'Pending' ? <button className="bet-history-delete" type="button" disabled={fixtureStarted} title={fixtureStarted ? 'At least one fixture has started; this bet cannot be deleted.' : undefined} onClick={() => deletePendingBet(bet)}>{fixtureStarted ? 'Locked' : 'Delete'}</button> : '—'}</td>
+                </tr>
+                {expanded && <tr className="bet-history-details-row"><td className="bet-history-details-cell" colSpan="7">
+                  <div className="bet-history-summary"><div className="bet-history-summary__item"><span>Total odds</span><strong>{selections.reduce((total, item) => total * (Number(item.odds) || 1), 1).toFixed(2)}</strong></div><div className="bet-history-summary__item"><span>Total stake</span><strong>{kes(bet.stake)}</strong></div></div>
+                  <div className="bet-history-selections">{selections.map((selection,index) => <div className="bet-history-selection" key={index}>{selection.home_team && <strong className="bet-history-selection__fixture">{selection.home_team} vs {selection.away_team}</strong>}{selection.market && <span className="bet-history-selection__market">{selection.market}</span>}<span className="bet-history-selection__pick">{selection.selection || selection.outcome_key || 'Selection unavailable'}{Number(selection.odds) > 0 ? ` @ ${Number(selection.odds).toFixed(2)}` : ''}</span><div className="bet-history-selection__meta"><span className="bet-history-selection__time">Kickoff · {formatStartTime(selection.start_time)}</span><span className="bet-history-selection__status">{legStatuses[`${bet.id}:${index}`] || (bet.status === 'Pending' ? 'Checking live/full-time result…' : `${bet.status} · ${bet.result || 'Result unavailable'}`)}</span></div></div>)}</div>
+                  {refreshWarning && <p className="bet-history-refresh-warning" role="status">{refreshWarning}</p>}
+                </td></tr>}
+              </FragmentRow>;
+            }) : <tr><td colSpan="7">{normalBets.length ? `No ${betFilter.toLowerCase()} bets.` : 'No bets yet.'}</td></tr>}</tbody>
+          </table>
+        </div>
+        <Pagination page={accountPage} count={filteredBets.length} onChange={setAccountPage} label="Bet history pages" />
+      </div>
+    </div>}
     {accountTab === 'profile' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">PROFILE</p><h3>Account details</h3><form className="account-form" onSubmit={saveProfile}><label htmlFor="profile-name">Full name</label><input id="profile-name" name="name" type="text" defaultValue={account.name || ''} required /><label htmlFor="profile-email">Email address</label><input id="profile-email" name="email" type="email" defaultValue={account.email || ''} required /><label htmlFor="profile-phone">Registered mobile number</label><input id="profile-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={account.phone || ''} placeholder="0712 345 678" required /><button className="button button--primary" type="submit">Save profile</button></form></div></div>}
     {accountTab === 'referrals' && <ReferralPanel account={account} entries={referralEntries} counts={referralCounts} history={referralHistory} loading={referralLoading} error={referralError} copyStatus={referralCopyStatus} onCopy={copyReferralLink} />}
   </section>;
