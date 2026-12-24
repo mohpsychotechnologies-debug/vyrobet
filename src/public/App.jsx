@@ -1066,7 +1066,7 @@ function App() {
     const bonusQualification = getRegistrationBonusEligibility(picks);
     if (!cashBet && !previewBet) { notify('Place sportsbook/SRL bets separately from virtual previews.'); return; }
     if (useRegistrationBonus && !bonusQualification.eligible) { notify(bonusQualification.reason); return; }
-    if (!account.signedIn || !account.userId) { setAuthModal('signin'); notify(cashBet ? 'Sign in to place a bet.' : 'Sign in to place a preview bet.'); return; }
+    if (!account.signedIn || !account.userId) { setAuthModal('signin'); notify(cashBet ? 'Log in to place a bet.' : 'Log in to place a preview bet.'); return; }
     if (previewBet && picks.some((pick) => {
       const session = virtualSessions[pick.virtualKey];
       return !session || !isVirtualBettingOpen(session.startedAt, Date.now());
@@ -1103,7 +1103,7 @@ function App() {
         const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) throw sessionError;
         const accessToken = sessionData.session?.access_token;
-        if (!accessToken) throw new Error('Sign in again before placing this bet.');
+        if (!accessToken) throw new Error('Log in again before placing this bet.');
         const response = await fetch('/api/bonus-bet', {
           method: 'POST',
           headers: {
@@ -1562,7 +1562,7 @@ function App() {
   }, [page, adminState]);
 
   const savePrediction = async (type, index, outcome) => {
-    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Sign in to save jackpot predictions.'); return; }
+    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Log in to save jackpot predictions.'); return; }
     const games = adminState[type]?.games || [];
     if (games.some((game) => {
       const starts = new Date(String(game.fixture?.start_time || game.time || '').replace(' ', 'T')).getTime();
@@ -1584,7 +1584,7 @@ function App() {
   };
 
   const setJackpotAction = async (type, action) => {
-    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Sign in to manage jackpot predictions.'); return; }
+    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Log in to manage jackpot predictions.'); return; }
     const games = adminState[type]?.games || [];
     const past = games.some((game) => {
       const starts = new Date(String(game.fixture?.start_time || game.time || '').replace(' ', 'T')).getTime();
@@ -1610,7 +1610,7 @@ function App() {
   };
 
   const submitJackpot = async (type) => {
-    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Sign in to manage jackpot predictions.'); return; }
+    if (!account.signedIn || !supabase) { setAuthModal('signin'); notify('Log in to manage jackpot predictions.'); return; }
     const jackpot = adminState[type] || {};
     const games = Array.isArray(jackpot.games) ? jackpot.games : [];
     const predictions = jackpotPredictions[type] || {};
@@ -1693,7 +1693,7 @@ function App() {
       await loadAccount(data.user);
       setAuthModal('');
       setPage('account');
-      notify('Signed in with Supabase. Your account area is ready.');
+      notify('Logged in with Supabase. Your account area is ready.');
     } catch (error) { setAuthError(error.message || 'Supabase authentication failed.'); }
     finally { setAccountLoading(false); }
   };
@@ -1705,7 +1705,7 @@ function App() {
     const phone = normalizePhone(form.get('phone'));
     if (!phone) { setAuthError('Enter a valid Kenyan mobile number, e.g. 0712 345 678.'); return; }
     if (!supabase) { setAuthError('Supabase is unavailable. Check the project configuration.'); return; }
-    const referralCode = new URLSearchParams(window.location.search).get('ref')?.trim().toUpperCase() || '';
+    const referralCode = String(form.get('referralCode') || new URLSearchParams(window.location.search).get('ref') || '').trim().toUpperCase();
     const registration = { email: String(form.get('email')), password, name: String(form.get('name')), phone, referralCode };
     setAccountLoading(true);
     setAuthError('');
@@ -1785,7 +1785,7 @@ function App() {
       if (amount > availableWithdrawal.available) { setWalletStatus((state) => ({ ...state, [type]: `Only ${kes(availableWithdrawal.available)} of winnings is available to withdraw.` })); return; }
     }
     if (!phoneNumber) { setWalletStatus((state) => ({ ...state, [type]: 'Update your registered Kenyan mobile number in My account → Profile first.' })); return; }
-    if (!supabase || !account.signedIn || transactionBusy) { notify('Sign in before making a transaction.'); return; }
+    if (!supabase || !account.signedIn || transactionBusy) { notify('Log in before making a transaction.'); return; }
     if (type === 'Deposit') setDepositTransactionId('');
     setTransactionBusy(true);
     setWalletStatus((state) => ({ ...state, [type]: type === 'Deposit' ? 'Sending STK Push…' : 'Submitting…' }));
@@ -1871,7 +1871,7 @@ function App() {
       return;
     }
     if (!supabase || !account.signedIn) {
-      setDepositClaimStatus('Sign in before reporting a deposit.');
+      setDepositClaimStatus('Log in before reporting a deposit.');
       return;
     }
     setDepositClaimBusy(true);
@@ -2177,7 +2177,23 @@ function App() {
     setInstallPrompt(null);
     setAppInstallDisabled(true);
   };
-  const goTo = (destination) => destination === 'join' ? setAuthModal('join') : openPage(destination);
+  const goTo = (destination) => {
+    if (destination === 'join') {
+      setAuthModal('join');
+      return;
+    }
+    if (destination === 'refer-and-win') {
+      setAccountTab('referrals');
+      openPage('account');
+      return;
+    }
+    if (destination === 'weekly-jackpot' || destination === 'daily-jackpot') {
+      setJackpotType(destination === 'daily-jackpot' ? 'daily' : 'weekly');
+      openPage('jackpots');
+      return;
+    }
+    openPage(destination);
+  };
 
   const sportsCatalogCount = catalog.reduce((sum, sport) => sum + (sport.competitions || []).reduce((value, competition) => value + (Number(competition.matchCount) || 0), 0), 0);
   const competitionOptions = currentSport?.competitions || [];
@@ -2214,7 +2230,7 @@ function App() {
         <button className="main-nav__close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}>×</button>
         {[['sports', 'Sports'], ['live', <>Live <span className="nav-live-count" aria-label={`${liveCount} live games`}>{liveCount}</span></>], ['casino', 'Casino'], ['vyro-league', 'Vyro League'], ['jackpots', 'Jackpots'], ['leaderboard', 'Leaderboard'], ['promotions', 'Promotions']].map(([key, label]) => <button key={key} className={`nav-link${page === key || (key === 'sports' && page === 'live') ? ' is-active' : ''}${key === 'promotions' ? ' nav-link--quiet' : ''}`} type="button" onClick={() => openPage(key)}>{label}</button>)}
         {account.signedIn && <button className="nav-link" type="button" onClick={() => openPage('account')}>My account</button>}
-        {!account.signedIn && <><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('join')}>Join now</button></>}
+        {!account.signedIn && <><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('signin')}>Log in</button><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('join')}>Join now</button></>}
       </nav>
       <div className="header-actions">
         {account.signedIn && <button className="header-account-balance" type="button" aria-label="Deposit or withdraw" onClick={() => setWalletModal('actions')}>
@@ -2229,7 +2245,7 @@ function App() {
           <span className="header-balance-add">+</span>
         </button>}
         {shouldShowSlip && <button className="button button--outline bet-slip-open" type="button" aria-label="Open bet slip" onClick={() => setSlipModal(true)}>Bet slip <span className="bet-slip-open__count">{picks.length}</span></button>}
-        {!account.signedIn ? <><button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button></> : <button className="button button--primary button--icon" type="button" onClick={() => openPage('account')} aria-label="My account" title="My account"><span className="button-icon">👤</span></button>}
+        {!account.signedIn ? <><button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Log in</button><button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button></> : <button className="button button--primary button--icon" type="button" onClick={() => openPage('account')} aria-label="My account" title="My account"><span className="button-icon">👤</span></button>}
       </div>
       <button className="menu-toggle" type="button" aria-label={navOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={navOpen} onClick={() => setNavOpen((value) => !value)}>☰</button>
     </header>
@@ -2249,6 +2265,9 @@ function App() {
       </div>
       <div className="promotions-grid">
         {[
+          ['referral', 'REFER & WIN', 'Refer & Win', 'Earn KSh 10 for each friend who verifies their email. Weekly top three share KSh 1,500.', 'Refer friends', 'refer-and-win'],
+          ['weekly-jackpot', 'WEEKLY JACKPOT', 'Weekly Jackpot', 'Make predictions in the weekly jackpot round. Check the jackpot page for current prizes and entry details.', 'View weekly jackpot', 'weekly-jackpot'],
+          ['daily-jackpot', 'DAILY JACKPOT', 'Daily Jackpot', 'Make predictions in the daily jackpot round. Check the jackpot page for current prizes and entry details.', 'View daily jackpot', 'daily-jackpot'],
           ['casino', '20 SPINS', 'Deposit KSh 99, get 20 spins', 'Reward crediting is not available yet.', 'Browse casino', 'casino'],
           ['responsible', '10 SPINS', 'Download the app, unlock 10 spins', 'This offer is not available yet.', 'Get the app', 'app'],
           ['sports', 'KSh 20', 'Register an account and get KSh 20', 'One-time sportsbook bonus credited after email confirmation. Use on qualifying accumulators with 5+ different fixtures and odds of 2.00+ on every selection. Bonus wins pay profit only; bonus and cash cannot be combined. See Terms & Conditions.', 'Join now', 'join'],
@@ -2457,12 +2476,12 @@ function App() {
         : <aside className="bet-slip bet-slip--auth-prompt">
             <div className="bet-slip__auth-logo"><img src="/vyrobet-logo.png" alt="Vyrobet" /></div>
             <div className="bet-slip__auth-body">
-              <strong>Sign in to place bets</strong>
-              <p>Create a free account or sign in to save selections and place bets on your favourite fixtures.</p>
+              <strong>Log in to place bets</strong>
+              <p>Create a free account or log in to save selections and place bets on your favourite fixtures.</p>
             </div>
             <div className="bet-slip__auth-actions">
               <button className="button button--primary" type="button" onClick={() => setAuthModal('join')}>Join now</button>
-              <button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Sign in</button>
+              <button className="button button--outline" type="button" onClick={() => setAuthModal('signin')}>Log in</button>
             </div>
           </aside>
       }
@@ -2985,21 +3004,21 @@ function App() {
       </div>
     </Dialog>
 
-    <Dialog open={authModal === 'signin'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="sign-in-title">
+    <Dialog open={authModal === 'signin'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="log-in-title">
       <div className="auth-modal__split">
         <div className="auth-modal__panel">
-          <button className="auth-modal__close" type="button" aria-label="Close sign in" onClick={() => setAuthModal('')}>×</button>
+          <button className="auth-modal__close" type="button" aria-label="Close log in" onClick={() => setAuthModal('')}>×</button>
           <img className="auth-modal__logo" src="/vyrobet-logo.png" alt="Vyrobet" />
           <p className="eyebrow eyebrow--small">WELCOME BACK</p>
-          <h2 id="sign-in-title">Sign in</h2>
-          <p className="auth-modal__intro">Sign in to manage your wallet and bets.</p>
+          <h2 id="log-in-title">Log in</h2>
+          <p className="auth-modal__intro">Log in to manage your wallet and bets.</p>
           <form className="auth-form" onSubmit={handleSignIn}>
-            <label htmlFor="sign-in-email">Email address</label>
-            <input id="sign-in-email" name="email" type="email" autoComplete="email" required />
-            <label htmlFor="sign-in-password">Password</label>
-            <input id="sign-in-password" name="password" type="password" autoComplete="current-password" required />
+            <label htmlFor="log-in-email">Email address</label>
+            <input id="log-in-email" name="email" type="email" autoComplete="email" required />
+            <label htmlFor="log-in-password">Password</label>
+            <input id="log-in-password" name="password" type="password" autoComplete="current-password" required />
             <div className="auth-form__forgot"><button type="button" className="auth-modal__forgot-link" onClick={() => { setAuthError(''); setResetStatus(''); setAuthModal('reset'); }}>Forgot your password?</button></div>
-            <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Signing in…' : 'Sign in'}</button>
+            <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Logging in…' : 'Log in'}</button>
             <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
           </form>
           <p className="auth-modal__switch">New to Vyrobet? <button type="button" onClick={() => { setAuthError(''); setAuthModal('join'); }}>Join now</button></p>
@@ -3090,10 +3109,10 @@ function App() {
           <button className="button button--primary auth-form__submit" type="submit" disabled={resetBusy}>{resetBusy ? 'Sending…' : 'Send reset link'}</button>
           <p className="auth-modal__status" role="alert" aria-live="polite">{resetStatus}</p>
         </form>
-        <p className="auth-modal__switch"><button type="button" onClick={() => { setResetStatus(''); setAuthModal('signin'); }}>← Back to sign in</button></p>
+        <p className="auth-modal__switch"><button type="button" onClick={() => { setResetStatus(''); setAuthModal('signin'); }}>← Back to log in</button></p>
       </div>
     </Dialog>
-    <Dialog open={authModal === 'join'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="join-now-title">
+    <Dialog open={authModal === 'join'} onClose={() => setAuthModal('')} className="auth-modal auth-modal--join" labelledBy="join-now-title">
       <div className="auth-modal__split">
         <div className="auth-modal__panel">
           <button className="auth-modal__close" type="button" aria-label="Close join now" onClick={() => setAuthModal('')}>×</button>
@@ -3108,6 +3127,9 @@ function App() {
             <input id="join-email" name="email" type="email" autoComplete="email" required />
             <label htmlFor="join-mobile">Mobile number</label>
             <input id="join-mobile" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0712 345 678" required />
+            <label htmlFor="join-referral-code">Referral code (optional)</label>
+            <input id="join-referral-code" name="referralCode" type="text" autoCapitalize="characters" autoComplete="off" maxLength="64" placeholder="e.g. AMINA-7F2B1C" defaultValue={new URLSearchParams(window.location.search).get('ref') || ''} />
+            <p className="join-referral-hint">Enter the code shared by the person who invited you. It fills automatically from their referral link.</p>
             <label htmlFor="join-password">Password</label>
             <input id="join-password" name="password" type="password" autoComplete="new-password" minLength="8" required />
             <label htmlFor="join-password-confirm">Confirm password</label>
@@ -3115,7 +3137,7 @@ function App() {
             <button className="button button--primary auth-form__submit" type="submit" disabled={accountLoading}>{accountLoading ? 'Sending code…' : 'Create account'}</button>
             <p className="auth-modal__status" role="alert" aria-live="polite">{authError}</p>
           </form>
-          <p className="auth-modal__switch">Already have an account? <button type="button" onClick={() => { setAuthError(''); setAuthModal('signin'); }}>Sign in</button></p>
+          <p className="auth-modal__switch">Already have an account? <button type="button" onClick={() => { setAuthError(''); setAuthModal('signin'); }}>Log in</button></p>
         </div>
         <div className="auth-modal__promo">
           <div className="auth-modal__promo-header">
@@ -3215,7 +3237,7 @@ function App() {
         </div>
         <div className="jackpot-my-bets__list">
           {!account.signedIn
-            ? <p className="jackpot-my-bets__empty">Sign in to view your Virtual bets.</p>
+            ? <p className="jackpot-my-bets__empty">Log in to view your Virtual bets.</p>
             : filteredVirtualBets.slice((virtualBetsPage - 1) * PAGE_SIZE, virtualBetsPage * PAGE_SIZE).map((bet) => (
               <article className="jackpot-my-bet virtual-my-bet" key={bet.id}>
                 <div className="jackpot-my-bet__top"><span className="jackpot-my-bet__type">Virtual</span><span className="jackpot-my-bet__date">Bet #{bet.id} · {bet.date || 'Date unavailable'}</span></div>
@@ -3239,7 +3261,7 @@ function App() {
       </div>
     </Dialog>
 
-    <Dialog open={jackpotBetsModal} onClose={() => setJackpotBetsModal(false)} className="jackpot-my-bets-modal" labelledBy="jackpot-my-bets-title"><div className="jackpot-my-bets-modal__panel"><button className="jackpot-my-bets-modal__close" type="button" aria-label="Close Jackpot my bets" onClick={() => setJackpotBetsModal(false)}>×</button><p className="eyebrow eyebrow--small">ACCOUNT</p><h2 id="jackpot-my-bets-title">My Jackpot bets <span>{filteredJackpotBets.length} bets</span></h2><div className="category-strip">{[['All','All'],['daily','Daily'],['weekly','Weekly']].map(([value,label]) => <button className={`category-option${jackpotBetFilter === value ? ' is-active' : ''}`} type="button" key={value} aria-pressed={jackpotBetFilter === value} onClick={() => selectJackpotBetFilter(value)}>{label}</button>)}</div><div className="jackpot-my-bets__list">{!account.signedIn ? <p className="jackpot-my-bets__empty">Sign in to view your Jackpot entries.</p> : filteredJackpotBets.slice((jackpotMyBetsPage - 1) * PAGE_SIZE, jackpotMyBetsPage * PAGE_SIZE).map((bet) => <article className="jackpot-my-bet" key={bet.id}><div className="jackpot-my-bet__top"><span className="jackpot-my-bet__type">{String(bet.market || '').startsWith('Daily') ? 'Daily Jackpot' : 'Weekly Jackpot'}</span><span className="jackpot-my-bet__date">{bet.date || 'Date unavailable'}</span></div><strong className="jackpot-my-bet__stake">{kes(bet.stake)}</strong><span className={`jackpot-my-bet__status${bet.status === 'Won' ? ' is-won' : bet.status === 'Lost' ? ' is-lost' : ''}`}>{bet.status || 'Pending'}</span><div className="jackpot-my-bet__predictions">{(bet.predictions || []).map((outcome, index) => <span className="jackpot-my-bet__prediction" key={index} aria-label={`Game ${index + 1}: ${outcome || 'pending'}`}>{outcome || '?'}</span>)}</div></article>)}{account.signedIn && !filteredJackpotBets.length && <p className="jackpot-my-bets__empty">No Jackpot entries yet.</p>}</div><Pagination page={jackpotMyBetsPage} count={filteredJackpotBets.length} onChange={setJackpotMyBetsPage} label="Jackpot bet pages" /></div></Dialog>
+    <Dialog open={jackpotBetsModal} onClose={() => setJackpotBetsModal(false)} className="jackpot-my-bets-modal" labelledBy="jackpot-my-bets-title"><div className="jackpot-my-bets-modal__panel"><button className="jackpot-my-bets-modal__close" type="button" aria-label="Close Jackpot my bets" onClick={() => setJackpotBetsModal(false)}>×</button><p className="eyebrow eyebrow--small">ACCOUNT</p><h2 id="jackpot-my-bets-title">My Jackpot bets <span>{filteredJackpotBets.length} bets</span></h2><div className="category-strip">{[['All','All'],['daily','Daily'],['weekly','Weekly']].map(([value,label]) => <button className={`category-option${jackpotBetFilter === value ? ' is-active' : ''}`} type="button" key={value} aria-pressed={jackpotBetFilter === value} onClick={() => selectJackpotBetFilter(value)}>{label}</button>)}</div><div className="jackpot-my-bets__list">{!account.signedIn ? <p className="jackpot-my-bets__empty">Log in to view your Jackpot entries.</p> : filteredJackpotBets.slice((jackpotMyBetsPage - 1) * PAGE_SIZE, jackpotMyBetsPage * PAGE_SIZE).map((bet) => <article className="jackpot-my-bet" key={bet.id}><div className="jackpot-my-bet__top"><span className="jackpot-my-bet__type">{String(bet.market || '').startsWith('Daily') ? 'Daily Jackpot' : 'Weekly Jackpot'}</span><span className="jackpot-my-bet__date">{bet.date || 'Date unavailable'}</span></div><strong className="jackpot-my-bet__stake">{kes(bet.stake)}</strong><span className={`jackpot-my-bet__status${bet.status === 'Won' ? ' is-won' : bet.status === 'Lost' ? ' is-lost' : ''}`}>{bet.status || 'Pending'}</span><div className="jackpot-my-bet__predictions">{(bet.predictions || []).map((outcome, index) => <span className="jackpot-my-bet__prediction" key={index} aria-label={`Game ${index + 1}: ${outcome || 'pending'}`}>{outcome || '?'}</span>)}</div></article>)}{account.signedIn && !filteredJackpotBets.length && <p className="jackpot-my-bets__empty">No Jackpot entries yet.</p>}</div><Pagination page={jackpotMyBetsPage} count={filteredJackpotBets.length} onChange={setJackpotMyBetsPage} label="Jackpot bet pages" /></div></Dialog>
 
     <Dialog open={shareSlipModal} onClose={() => setShareSlipModal(false)} className="share-slip-modal" labelledBy="share-slip-title"><div className="share-slip-modal__panel"><button className="share-slip-modal__close" type="button" aria-label="Close share options" onClick={() => setShareSlipModal(false)}>×</button><p className="eyebrow eyebrow--small">SHARE BET SLIP</p><h2 id="share-slip-title">Share your bet slip</h2><p className="share-slip-modal__intro">Share your bet slip with friends via WhatsApp, SMS, or copy the link.</p><div className="share-slip-preview"><h3>Your Selections</h3><ul className="share-slip-picks">{picks.map((pick, index) => <li key={index}><span className="share-slip-pick__match">{pick.match}</span><span className="share-slip-pick__selection">{pick.pick} @ {Number(pick.odds).toFixed(2)}</span></li>)}</ul><div className="share-slip-summary"><div><span>Total Odds</span><strong>{picks.reduce((product, pick) => product * Number(pick.odds || 1), 1).toFixed(2)}</strong></div><div><span>Stake</span><strong>{kes(Number(stake))}</strong></div><div><span>Potential Return</span><strong>{kes(Number(stake) * picks.reduce((product, pick) => product * Number(pick.odds || 1), 1))}</strong></div></div></div><div className="share-slip-actions"><button className="button button--primary" type="button" onClick={shareViaWhatsApp}>Share via WhatsApp</button><button className="button button--outline" type="button" onClick={shareViaSMS}>Share via SMS</button><button className="button button--outline" type="button" onClick={copyShareCode}>Copy Link</button></div></div></Dialog>
 

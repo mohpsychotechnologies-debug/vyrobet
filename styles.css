@@ -452,6 +452,12 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .promotion-card__image--responsible { background: linear-gradient(140deg, #00bcd4 0%, #0097a7 35%, #00838f 60%, #345d68 80%, #171220); position: relative; }
 .promotion-card__image--responsible::after { background: radial-gradient(circle, rgba(255, 255, 255, 0.13) 0%, transparent 68%); bottom: -40px; left: -20px; width: 170px; height: 170px; }
 .promotion-card__image--responsible::before { content: "📱"; position: absolute; font-size: 90px; opacity: 0.11; bottom: 10%; right: 12%; transform: rotate(18deg); z-index: 0; filter: blur(1px); }
+.promotion-card__image--referral { background: linear-gradient(140deg, #8b3db5, #433c93 55%, #1c1832); }
+.promotion-card__image--referral::before { content: "🎁"; position: absolute; font-size: 88px; opacity: .14; right: 10%; top: 50%; transform: translateY(-50%) rotate(-12deg); z-index: 0; }
+.promotion-card__image--weekly-jackpot { background: linear-gradient(140deg, #a45b18, #554125 55%, #21172d); }
+.promotion-card__image--weekly-jackpot::before { content: "🏆"; position: absolute; font-size: 88px; opacity: .15; right: 10%; top: 50%; transform: translateY(-50%); z-index: 0; }
+.promotion-card__image--daily-jackpot { background: linear-gradient(140deg, #18765b, #24526a 55%, #1b1933); }
+.promotion-card__image--daily-jackpot::before { content: "💎"; position: absolute; font-size: 82px; opacity: .16; right: 10%; top: 50%; transform: translateY(-50%) rotate(8deg); z-index: 0; }
 .promotion-card__content { padding: 13px; }
 .promotion-card__title { overflow: hidden; margin: 0 0 6px; font: 600 13px var(--display); text-overflow: ellipsis; white-space: nowrap; }
 .promotion-card__description { min-height: 32px; margin: 0; color: #a79bb5; font-size: 10px; line-height: 1.6; }
@@ -810,6 +816,18 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .auth-modal__resend:disabled { border-color: #40324d; background: #18121f; color: #786d82; cursor: wait; }
 .auth-modal__status { min-height: 16px; margin: 5px 0 0; color: #ff9fb4; font-size: 11px; line-height: 1.5; text-align: left; }
 .auth-modal__status.is-success { color: #95efbd; }
+.auth-modal--join .auth-modal__split { min-height: 0; }
+.auth-modal--join .auth-modal__panel { padding: 22px 26px; }
+.auth-modal--join .auth-modal__panel::before { right: 26px; left: 26px; }
+.auth-modal--join .auth-modal__logo { height: 52px; margin-bottom: 12px; padding: 8px 18px; }
+.auth-modal--join .auth-modal__panel h2 { margin-bottom: 5px; font-size: 23px; }
+.auth-modal--join .auth-modal__intro { margin-bottom: 12px; }
+.auth-modal--join .auth-form { gap: 5px; }
+.auth-modal--join .auth-form label { margin-top: 1px; }
+.auth-modal--join .auth-form input:not([type="checkbox"]) { height: 38px; }
+.auth-modal--join .join-referral-hint { margin: -1px 0 2px; color: #a99eb5; font-size: 9px; line-height: 1.4; }
+.auth-modal--join .auth-form__submit { min-height: 40px; margin-top: 3px; }
+.auth-modal--join .auth-modal__switch { margin-top: 12px; padding-top: 10px; }
 .wallet-modal__status { min-height: 16px; margin: 2px 0 0; color: #bdb1c8; font-size: 11px; line-height: 1.5; }
 .wallet-modal__status:empty { display: none; }
 .wallet-modal__status.is-error { color: #ff9fb4; }
@@ -820,10 +838,14 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 @media (min-width: 1024px) {
   .auth-modal { width: min(1024px, calc(100% - 48px)); max-width: 1024px; border-radius: 20px; }
   .auth-modal__split { grid-template-columns: 1fr 1.3fr; min-height: 600px; }
+  .auth-modal--join .auth-modal__split { min-height: 0; }
   .auth-modal__panel { padding: 48px 40px; display: flex; flex-direction: column; justify-content: center; }
+  .auth-modal--join .auth-modal__panel { padding: 22px 26px; }
   .auth-modal__panel::before { right: 40px; left: 40px; }
+  .auth-modal--join .auth-modal__panel::before { right: 26px; left: 26px; }
   .auth-modal__close { top: 24px; right: 24px; }
   .auth-modal__logo { height: 90px; padding: 20px 36px; margin-bottom: 32px; }
+  .auth-modal--join .auth-modal__promo { padding: 24px; }
   .auth-modal__promo { display: flex; flex-direction: column; justify-content: space-between; padding: 48px; background: linear-gradient(135deg, #2d1a3e 0%, #1f2838 50%, #1a2f38 100%); border-radius: 0 20px 20px 0; position: relative; overflow: hidden; }
   .auth-modal__promo::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: radial-gradient(circle at 30% 50%, rgba(194, 57, 255, 0.15) 0%, transparent 60%), radial-gradient(circle at 80% 30%, rgba(79, 124, 255, 0.1) 0%, transparent 50%); pointer-events: none; }
   .auth-modal__promo-header { position: relative; z-index: 1; }
