@@ -70,6 +70,47 @@ test('accepts current provider odds and returns provider-backed bet legs', () =>
   assert.equal(verified[0].odds, 2.1);
 });
 
+test('preserves the provider subtype for additional-market bonus selections', () => {
+  const legs = providerLegs.map((leg, index) => index === 0
+    ? { ...leg, market: 'Correct score', market_subtype_id: '45', outcome_id: 'correct-score' }
+    : leg);
+  const fixtures = providerFixtures.map((fixture, index) => index === 0
+    ? {
+      ...fixture,
+      markets: [{
+        sub_type_id: '45',
+        odd_type: 'Correct score',
+        specifiers: '',
+        status: '1',
+        outcomes: [{
+          outcome_id: 'correct-score',
+          outcome_key: '1:0',
+          outcome_name: '1:0',
+          active: 1,
+          odd_value: 2.1,
+        }],
+      }],
+    }
+    : fixture);
+  const verified = validateRegistrationBonusProviderLegs(legs, fixtures);
+  assert.equal(verified[0].market, 'Correct score');
+  assert.equal(verified[0].market_subtype_id, '45');
+});
+
+test('accepts provider outcome status when the active flag is omitted', () => {
+  const fixtures = providerFixtures.map((fixture, index) => {
+    if (index !== 0) return fixture;
+    const outcome = { ...fixture.markets[0].outcomes[0], status: '1' };
+    delete outcome.active;
+    return {
+      ...fixture,
+      markets: [{ ...fixture.markets[0], outcomes: [outcome] }],
+    };
+  });
+  const verified = validateRegistrationBonusProviderLegs(providerLegs, fixtures);
+  assert.equal(verified[0].odds, 2.1);
+});
+
 test('rejects stale odds, missing fixtures, and inactive selections', () => {
   assert.throws(
     () => validateRegistrationBonusProviderLegs(

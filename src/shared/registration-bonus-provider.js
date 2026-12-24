@@ -58,7 +58,7 @@ export function validateRegistrationBonusProviderLegs(legs, fixtures) {
       String(item?.outcome_id || item?.outcome_key || item?.outcome_name || '')
       === String(leg.outcome_id || '')
     ));
-    if (!outcome || !isActive(outcome.active)) {
+    if (!outcome || !isActive(outcome.active ?? outcome.status)) {
       fail('A selected outcome is no longer available. Refresh your bet slip.', 409);
     }
 
@@ -83,6 +83,7 @@ export function validateRegistrationBonusProviderLegs(legs, fixtures) {
       start_time: String(fixture.start_time || leg.start_time || ''),
       market: String(market.odd_type || 'Match odds'),
       market_specifiers: String(market.specifiers || ''),
+      market_subtype_id: String(market.sub_type_id || leg.market_subtype_id || ''),
       outcome_id: String(outcome.outcome_id || outcome.outcome_key || outcome.outcome_name || ''),
       outcome_key: String(outcome.outcome_key || outcome.outcome_name || ''),
       selection: String(outcome.outcome_name || outcome.outcome_key || leg.selection || ''),

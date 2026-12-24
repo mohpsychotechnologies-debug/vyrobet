@@ -650,6 +650,24 @@ export default function AdminApp() {
     } finally { setDepositReviewBusy((current) => ({ ...current, [claim.id]: false })); }
   };
 
+  const settleBet = async (betId, status) => {
+    if (!supabase || !adminReady || !adminUser) return;
+    if (!window.confirm(`Mark this bet as ${status}?`)) return;
+
+    try {
+      const { error } = await supabase.rpc('admin_settle_bet', {
+        p_bet_id: betId,
+        p_status: status,
+      });
+      if (error) throw error;
+      notify(`Bet marked as ${status}.`);
+      await loadRecords();
+    } catch (error) {
+      console.error('Unable to settle bet:', error);
+      notify(error.message || 'Unable to settle the bet.');
+    }
+  };
+
   const manageUserAccount = async (profile, action) => {
     if (!supabase || !adminReady || !adminUser) return;
     if (action === 'delete' && Number(profile.balance) > 0) {
@@ -847,7 +865,7 @@ export default function AdminApp() {
           })}
         </div></details>
       </td><td className="admin-bet-selection"><span className="admin-bet-summary" title={String(bet.selection || '')}>{firstSelection}{remaining > 0 ? ` + ${remaining} more` : ''}</span></td>
-      <td>{formatMoney(bet.stake)}{Number(bet.bonus_stake) > 0 && <small className="admin-bet-bonus">Bonus-funded {formatMoney(bet.bonus_stake)}</small>}</td><td><span className="admin-table__status">{bet.status || '—'}</span></td></tr>;
+      <td>{formatMoney(bet.stake)}{Number(bet.bonus_stake) > 0 && <small className="admin-bet-bonus">Bonus-funded {formatMoney(bet.bonus_stake)}</small>}</td><td><span className="admin-table__status">{bet.status || '—'}</span></td><td className="admin-table__actions">{bet.status === 'Pending' && <><button className="admin-button admin-button--small admin-button--success" type="button" onClick={() => settleBet(bet.id, 'Won')}>Mark Won</button><button className="admin-button admin-button--small admin-button--danger" type="button" onClick={() => settleBet(bet.id, 'Lost')}>Mark Lost</button></>}</td></tr>;
   });
   const referralRows = referralPage.items.map((referral) => {
     const referrer = profileMap.get(referral.referrer_id);
@@ -1014,7 +1032,7 @@ export default function AdminApp() {
         <SectionHeading eyebrow="BETTING ACTIVITY" title="Bets placed" detail="Review bets by sportsbook, virtuals, SRL, and jackpot category."><button className="admin-button admin-button--primary" type="button" disabled={recordsLoading} onClick={loadRecords}>Refresh bets</button></SectionHeading>
         <div className="admin-tabs" role="tablist">{BET_CATEGORIES.map((category) => <button key={category} className={betCategory === category ? 'is-active' : ''} type="button" role="tab" aria-selected={betCategory === category} onClick={() => { setBetCategory(category); setPages((p) => ({ ...p, bets: 1 })); }}>{category === 'All' ? 'All bets' : category}</button>)}</div>
         <div className="admin-metrics admin-metrics--compact"><Metric icon="▤" label="Matching bets" value={matchingBets.length} detail="Current category" /><Metric icon="K" label="Total stake" value={formatMoney(matchingBets.reduce((sum, bet) => sum + Number(bet.stake || 0), 0))} detail="Filtered bets" /></div>
-        <div className="admin-card"><CardHeading eyebrow="PLACED BETS" title={betCategory === 'All' ? 'All bets' : `${betCategory} bets`} /><DataTable tableClassName="admin-table--bets" headers={['Bet ID', 'Date', 'User', 'Category', 'Market', 'Selection', 'Stake', 'Status']} empty={recordsLoading ? 'Loading bets…' : `No ${betCategory === 'All' ? '' : `${betCategory} `}bets placed.`}>{betRows}</DataTable><Pagination page={betsPage} label="Bet pages" onChange={(bets) => setPages((p) => ({ ...p, bets }))} /></div>
+        <div className="admin-card"><CardHeading eyebrow="PLACED BETS" title={betCategory === 'All' ? 'All bets' : `${betCategory} bets`} /><DataTable tableClassName="admin-table--bets" headers={['Bet ID', 'Date', 'User', 'Category', 'Market', 'Selection', 'Stake', 'Status', 'Actions']} empty={recordsLoading ? 'Loading bets…' : `No ${betCategory === 'All' ? '' : `${betCategory} `}bets placed.`}>{betRows}</DataTable><Pagination page={betsPage} label="Bet pages" onChange={(bets) => setPages((p) => ({ ...p, bets }))} /></div>
       </section>}
 
       {section === 'sports' && <section className="admin-section">

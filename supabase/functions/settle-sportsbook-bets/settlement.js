@@ -147,5 +147,3 @@ function evaluateJackpotBet(bet, results) {
     payoutOdds: 1, // Jackpots use fixed prize pools, not odds-based payouts
   };
 }
-  };
-}

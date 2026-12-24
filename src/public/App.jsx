@@ -143,6 +143,23 @@ const PAGE_TITLES = {
   legal: 'Terms & Conditions',
 };
 const normalizePath = (pathname) => pathname.replace(/\/+$/, '') || '/';
+const fixtureSlug = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-+|-+$/g, '') || 'fixture';
+const gameMarketsPath = (match) => {
+  const competition = fixtureSlug(match.competition_name || 'league');
+  const home = fixtureSlug(match.home_team || 'home');
+  const away = fixtureSlug(match.away_team || 'away');
+  const matchId = String(match.parent_match_id || match.game_id || '').trim();
+  return `/sports/${competition}-${home}-vs-${away}/${encodeURIComponent(matchId)}`;
+};
+const resolveGameMarketsFromPath = (pathname) => {
+  const match = /^\/sports\/[^/]+\/([^/]+)$/.exec(normalizePath(pathname));
+  return match && match[1] ? { matchId: match[1] } : null;
+};
 const resolveAuthModalFromPath = (pathname) => (
   Object.entries(AUTH_PATHS).find(([, path]) => path === normalizePath(pathname))?.[0] || ''
 );
@@ -153,6 +170,7 @@ const resolvePromotionFromPath = (pathname) => {
 const resolvePageFromPath = (pathname) => {
   const path = normalizePath(pathname);
   if (resolveAuthModalFromPath(path)) return 'sports';
+  if (resolveGameMarketsFromPath(path)) return 'sports';
   if (resolvePromotionFromPath(path)) return 'promotion-detail';
   return PATH_PAGES.get(path) || null;
 };
@@ -397,6 +415,7 @@ const timeLabel = (value) => {
   return separator < 0 ? (date || 'Time TBA') : `${date.slice(0, separator)} · ${date.slice(separator + 1, separator + 6)}`;
 };
 const active = (value) => value === 1 || value === '1' || value === true;
+const activeMarketOutcome = (outcome) => active(outcome?.active ?? outcome?.status);
 const matchStatus = (match) => {
   const description = String(match.status_desc || '');
   const status = String(match.status || '').trim().toLowerCase();
@@ -505,13 +524,270 @@ function Dialog({ open, onClose, className, children, labelledBy }) {
   return <dialog ref={ref} className={className} aria-labelledby={labelledBy} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>{children}</dialog>;
 }
 
-function MarketOdds({ match, category, onPick, picks, virtualKey = '', virtual = false, bettingOpen = false, oddsChanges = {} }) {
+function additionalMarketLabel(marketType, match) {
+  return String(marketType.odd_type || `Market ${marketType.sub_type_id}`)
+    .replace(/\{\$competitor1\}/g, String(match.home_team || 'Home team'))
+    .replace(/\{\$competitor2\}/g, String(match.away_team || 'Away team'));
+}
+
+const ADDITIONAL_MARKET_TABS = [
+  { id: 'all', label: 'All markets' },
+  { id: 'popular', label: 'Popular' },
+  { id: 'total', label: 'Total' },
+  { id: 'handicap', label: 'Handicap' },
+  { id: 'goals', label: 'Goals' },
+  { id: 'result-total', label: 'Result + Total' },
+  { id: 'asian', label: 'Asian markets' },
+];
+
+function additionalMarketCategories(label) {
+  const name = label.toLowerCase();
+  const categories = [];
+  if (/asian/.test(name)) categories.push('asian');
+  if (/result.{0,24}total|total.{0,24}result/.test(name)) categories.push('result-total');
+  if (/handicap|spread/.test(name)) categories.push('handicap');
+  if (/total|over\s*\/?\s*under/.test(name) && !categories.includes('result-total')) categories.push('total');
+  if (/goal|score|both teams to score|clean sheet/.test(name)) categories.push('goals');
+  return categories;
+}
+
+function isPopularAdditionalMarket(label) {
+  return /1\s*x\s*2|match odds|both teams to score|correct score|total|over\s*\/?\s*under|double chance|draw no bet|match result|winner/i.test(label);
+}
+
+function AdditionalMarketBrowser({ match, existingMarkets, renderGroup }) {
+  const eventId = String(match.parent_match_id || match.game_id || '');
+  const [marketTypes, setMarketTypes] = useState(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [loadedMarkets, setLoadedMarkets] = useState([]);
+  const [resolvedSubtypes, setResolvedSubtypes] = useState(() => new Set());
+  const [loadingSubtypes, setLoadingSubtypes] = useState(() => new Set());
+  const [marketErrors, setMarketErrors] = useState({});
+  const [catalogError, setCatalogError] = useState('');
+  const [activeTab, setActiveTab] = useState('all');
+  const [search, setSearch] = useState('');
+  const existingSubtypeIds = new Set((Array.isArray(existingMarkets) ? existingMarkets : [])
+    .map((market) => String(market.sub_type_id || '')));
+  const existingGroups = (Array.isArray(existingMarkets) ? existingMarkets : []).map((market) => ({
+    market,
+    outcomes: (Array.isArray(market.outcomes) ? market.outcomes : []).filter((outcome) => (
+      activeMarketOutcome(outcome)
+        && Number.isFinite(Number(outcome.odd_value))
+        && Number(outcome.odd_value) > 0
+    )),
+  })).filter((group) => group.outcomes.length && (group.market.status === undefined || active(group.market.status)));
+  const existingEntriesById = new Map();
+  existingGroups.forEach((group) => {
+    const subtypeId = String(group.market.sub_type_id || '');
+    const id = subtypeId || `name:${group.market.odd_type || 'market'}`;
+    if (!existingEntriesById.has(id)) {
+      existingEntriesById.set(id, {
+        id: `existing:${id}`,
+        subtypeId,
+        groupKey: id,
+        label: additionalMarketLabel(group.market, match),
+        kind: 'existing',
+      });
+    }
+  });
+  const [pinnedMarkets, setPinnedMarkets] = useState(() => new Set());
+  const [expandedMarkets, setExpandedMarkets] = useState(() => new Set(
+    [...existingEntriesById.values()].map((entry) => entry.id),
+  ));
+  const canLoad = /^\d+$/.test(eventId);
+
+  useEffect(() => {
+    if (marketTypes || !canLoad) return undefined;
+    const controller = new AbortController();
+    setCatalogLoading(true);
+    fetch(`/api/event-markets?id=${encodeURIComponent(eventId)}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    }).then(async (response) => {
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Unable to load available markets.');
+      if (payload.status_code !== 200 || !Array.isArray(payload.data?.markets_list)) {
+        throw new Error('The sports API returned an unexpected market list.');
+      }
+      return payload.data.markets_list;
+    }).then((types) => {
+      setMarketTypes(types);
+      setCatalogError('');
+    }).catch((requestError) => {
+      if (requestError.name !== 'AbortError') {
+        console.error('Unable to load additional market types:', requestError);
+        setCatalogError(requestError.message || 'Unable to load additional markets.');
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setCatalogLoading(false);
+    });
+    return () => controller.abort();
+  }, [marketTypes, canLoad, eventId]);
+
+  const availableMarketTypes = (marketTypes || []).filter((marketType) => (
+    /^\d+$/.test(String(marketType.sub_type_id || ''))
+      && !existingSubtypeIds.has(String(marketType.sub_type_id))
+  ));
+
+  const loadMarket = async (marketType) => {
+    const subtypeId = String(marketType.sub_type_id);
+    if (loadingSubtypes.has(subtypeId) || resolvedSubtypes.has(subtypeId)) return;
+    setLoadingSubtypes((current) => new Set(current).add(subtypeId));
+    setMarketErrors((current) => ({ ...current, [subtypeId]: '' }));
+    try {
+      const params = new URLSearchParams({ id: eventId, sub_type_id: subtypeId });
+      const response = await fetch(`/api/event-markets?${params}`, {
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Unable to load this market.');
+      if (payload.status_code !== 200 || !Array.isArray(payload.data?.markets)) {
+        throw new Error('The sports API returned an unexpected market response.');
+      }
+      const fetchedMarkets = payload.data.markets
+        .filter((market) => String(market.sub_type_id) === subtypeId)
+        .map((market) => ({
+          ...market,
+          odd_type: market.odd_type || additionalMarketLabel(marketType, match),
+        }));
+      setLoadedMarkets((current) => {
+        const merged = [...current];
+        fetchedMarkets.forEach((market) => {
+          const key = `${market.sub_type_id}:${market.specifiers || ''}:${market.odd_type || ''}`;
+          if (!merged.some((item) => `${item.sub_type_id}:${item.specifiers || ''}:${item.odd_type || ''}` === key)) {
+            merged.push(market);
+          }
+        });
+        return merged;
+      });
+      setResolvedSubtypes((current) => new Set(current).add(subtypeId));
+    } catch (requestError) {
+      console.error('Unable to load event market:', requestError);
+      setMarketErrors((current) => ({ ...current, [subtypeId]: requestError.message || 'Unable to load this market.' }));
+    } finally {
+      setLoadingSubtypes((current) => {
+        const next = new Set(current);
+        next.delete(subtypeId);
+        return next;
+      });
+    }
+  };
+
+  const loadedGroups = loadedMarkets.map((market) => ({
+    market,
+    outcomes: (Array.isArray(market.outcomes) ? market.outcomes : []).filter((outcome) => (
+      activeMarketOutcome(outcome)
+        && Number.isFinite(Number(outcome.odd_value))
+        && Number(outcome.odd_value) > 0
+    )),
+  })).filter((group) => group.outcomes.length && (group.market.status === undefined || active(group.market.status)));
+  const entries = [
+    ...existingEntriesById.values(),
+    ...availableMarketTypes.map((marketType) => ({
+        id: `provider:${marketType.sub_type_id}`,
+        subtypeId: String(marketType.sub_type_id),
+        label: additionalMarketLabel(marketType, match),
+        kind: 'provider',
+        marketType,
+    })),
+  ];
+  const matchesTab = (entry, tabId) => (
+    tabId === 'all'
+        || (tabId === 'popular' && isPopularAdditionalMarket(entry.label))
+        || additionalMarketCategories(entry.label).includes(tabId)
+  );
+  const categoryCounts = ADDITIONAL_MARKET_TABS.reduce((counts, tab) => {
+    counts[tab.id] = entries.filter((entry) => matchesTab(entry, tab.id)).length;
+    return counts;
+  }, {});
+  const visibleEntries = entries
+    .filter((entry) => matchesTab(entry, activeTab) && entry.label.toLowerCase().includes(search.trim().toLowerCase()));
+  const orderedEntries = [...visibleEntries].sort((left, right) => (
+    Number(pinnedMarkets.has(right.id)) - Number(pinnedMarkets.has(left.id))
+  ));
+
+  const toggleMarket = (entry) => {
+    const isExpanded = expandedMarkets.has(entry.id);
+    setExpandedMarkets((current) => {
+        const next = new Set(current);
+        if (isExpanded) next.delete(entry.id);
+        else next.add(entry.id);
+        return next;
+    });
+    if (!isExpanded && entry.kind === 'provider') loadMarket(entry.marketType);
+  };
+
+  const groupsForEntry = (entry) => entry.kind === 'existing'
+    ? existingGroups.filter((group) => (String(group.market.sub_type_id || '') || `name:${group.market.odd_type || 'market'}`) === entry.groupKey)
+    : loadedGroups.filter((group) => String(group.market.sub_type_id || '') === entry.subtypeId);
+
+  return <div className="additional-markets-browser">
+    <nav className="additional-markets-browser__tabs" aria-label="Market categories">
+        {ADDITIONAL_MARKET_TABS.map((tab) => <button
+          key={tab.id}
+          type="button"
+          className={`additional-markets-browser__tab${activeTab === tab.id ? ' is-active' : ''}`}
+          aria-pressed={activeTab === tab.id}
+          onClick={() => setActiveTab(tab.id)}
+        >{tab.label} <span>({categoryCounts[tab.id] || 0})</span></button>)}
+        <button className="additional-markets-browser__collapse" type="button" aria-label="Collapse all markets" title="Collapse all markets" onClick={() => setExpandedMarkets(new Set())}>⌃⌃</button>
+    </nav>
+    <div className="additional-markets-browser__tools">
+        <label className="additional-markets-browser__search">
+          <span aria-hidden="true">⌕</span>
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search markets" aria-label="Search markets" />
+        </label>
+    </div>
+    {catalogLoading && <p className="additional-markets-browser__status" role="status">Loading available markets…</p>}
+    {catalogError && <p className="additional-markets-browser__error" role="alert">{catalogError}</p>}
+    {marketTypes && entries.length === 0 && <p className="additional-markets-browser__status">No markets are listed for this event.</p>}
+    {!catalogLoading && entries.length > 0 && orderedEntries.length === 0 && <p className="additional-markets-browser__status">No markets match this filter.</p>}
+    <div className="additional-markets-browser__list">
+        {orderedEntries.map((entry) => {
+          const expanded = expandedMarkets.has(entry.id);
+          const groups = groupsForEntry(entry);
+          const loading = entry.kind === 'provider' && loadingSubtypes.has(entry.subtypeId);
+          const wasResolved = entry.kind === 'provider' && resolvedSubtypes.has(entry.subtypeId);
+          return <section className={`additional-market-card${expanded ? ' is-expanded' : ''}`} key={entry.id}>
+            <header className="additional-market-card__heading">
+              <button
+                className={`additional-market-card__pin${pinnedMarkets.has(entry.id) ? ' is-pinned' : ''}`}
+                type="button"
+                aria-label={`${pinnedMarkets.has(entry.id) ? 'Unpin' : 'Pin'} ${entry.label}`}
+                aria-pressed={pinnedMarkets.has(entry.id)}
+                onClick={() => setPinnedMarkets((current) => {
+                  const next = new Set(current);
+                  if (next.has(entry.id)) next.delete(entry.id);
+                  else next.add(entry.id);
+                  return next;
+                })}
+              >📌</button>
+              <button className="additional-market-card__toggle" type="button" aria-expanded={expanded} onClick={() => toggleMarket(entry)}>
+                <span>{entry.label}</span><span aria-hidden="true">{expanded ? '⌃' : '⌄'}</span>
+              </button>
+            </header>
+            {expanded && <div className="additional-market-card__body">
+              {groups.length > 0
+                ? groups.map(renderGroup)
+                : loading
+                  ? <p className="additional-markets-browser__status" role="status">Loading odds…</p>
+                  : wasResolved
+                    ? <p className="additional-markets-browser__status">No active odds are available for this market.</p>
+                    : null}
+              {entry.kind === 'provider' && marketErrors[entry.subtypeId] && <p className="additional-markets-browser__error" role="alert">{marketErrors[entry.subtypeId]}</p>}
+            </div>}
+          </section>;
+        })}
+    </div>
+  </div>;
+}
+
+function MarketOdds({ match, category, onPick, picks, virtualKey = '', virtual = false, bettingOpen = false, oddsChanges = {}, showAdditionalMarkets = false, onOpenGame }) {
   const markets = (Array.isArray(match.markets) ? match.markets : []).map((market) => ({
     market,
-    outcomes: (Array.isArray(market.outcomes) ? market.outcomes : []).filter((outcome) => active(outcome.active) && Number.isFinite(Number(outcome.odd_value)) && Number(outcome.odd_value) > 0),
+    outcomes: (Array.isArray(market.outcomes) ? market.outcomes : []).filter((outcome) => activeMarketOutcome(outcome) && Number.isFinite(Number(outcome.odd_value)) && Number(outcome.odd_value) > 0),
   })).filter((item) => item.outcomes.length && (item.market.status === undefined || active(item.market.status)));
   if ((virtual && !bettingOpen) || (!virtual && matchStatus(match) === 'Finished')) return <div className="market-list"><span className="odds-unavailable">Market closed</span></div>;
-  if (!markets.length) return <div className="market-list"><span className="odds-unavailable">Odds unavailable</span></div>;
   const primary = Math.max(0, markets.findIndex(({ market }) => /1\s*x\s*2|match\s*odds/i.test(String(market.odd_type || ''))));
   const renderGroup = ({ market, outcomes }) => {
     const marketName = String(market.odd_type || 'Match odds');
@@ -534,6 +810,7 @@ function MarketOdds({ match, category, onPick, picks, virtualKey = '', virtual =
             sportId: String(match.sport_id || ''), sportName: String(match.sport_name || ''),
             competitionId: String(match.competition_id || ''), competitionName: String(match.competition_name || ''),
             startTime: String(match.start_time || ''), marketName, marketSpecifiers: String(market.specifiers || ''),
+            marketSubtypeId: String(market.sub_type_id || ''),
             pick: String(outcome.outcome_name || key), odds, category, virtualKey,
             prediction: virtualKey ? key : '', outcomeKey: key,
           })}>
@@ -544,10 +821,51 @@ function MarketOdds({ match, category, onPick, picks, virtualKey = '', virtual =
     </section>;
   };
   const extras = markets.filter((_, index) => index !== primary);
-  return <div className="market-list">{renderGroup(markets[primary])}{extras.length > 0 && <details className="more-markets"><summary className="more-markets__summary">Other markets ({extras.length})</summary><div className="more-markets__list">{extras.map(renderGroup)}</div></details>}</div>;
+  return <div className="market-list">
+    {showAdditionalMarkets && !virtual
+      ? <AdditionalMarketBrowser key={String(match.parent_match_id || match.game_id || '')} match={match} existingMarkets={match.markets} renderGroup={renderGroup} />
+      : <>
+        {markets.length > 0 && renderGroup(markets[primary])}
+        {markets.length === 0 && <span className="odds-unavailable">Odds unavailable</span>}
+        {!virtual && onOpenGame && <a className="game-markets-trigger" href={gameMarketsPath(match)} onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+          event.preventDefault();
+          onOpenGame();
+        }}>View all markets <span aria-hidden="true">→</span></a>}
+      </>}
+  </div>;
 }
 
-const EventCard = React.memo(function EventCard({ match, index, sport, picks, onPick, virtual = false, virtualKey = '', virtualState = null, category, oddsChanges = {} }) {
+function GameMarketsDialog({ match, category, picks, onPick, onClose }) {
+  if (!match) return null;
+  const home = String(match.home_team || 'Home team');
+  const away = String(match.away_team || 'Away team');
+  const status = matchStatus(match);
+  const statusLabel = String(match.status_desc || (status === 'Upcoming' ? 'Not started' : status));
+  const meta = [match.sport_name, match.competition_name, formatStartTime(match.start_time)]
+    .filter(Boolean)
+    .map((item) => String(item));
+  return <Dialog open onClose={onClose} className="game-markets-modal" labelledBy="game-markets-title">
+    <div className="game-markets-modal__panel">
+      <header className="game-markets-modal__header">
+        <div>
+          <p className="eyebrow eyebrow--small">MATCH MARKETS</p>
+          <h2 id="game-markets-title">{home} vs {away}</h2>
+          <div className="game-markets-modal__meta" aria-label="Fixture details">
+            {meta.map((item, index) => <span className="game-markets-modal__meta-item" key={`${index}:${item}`}>{item}</span>)}
+            <span className={`game-markets-modal__status game-markets-modal__status--${status.toLowerCase()}`}>{statusLabel}</span>
+          </div>
+        </div>
+        <button className="game-markets-modal__close" type="button" aria-label="Close match markets" onClick={onClose}>×</button>
+      </header>
+      <div className="game-markets-modal__content">
+        <MarketOdds match={match} category={category} picks={picks} onPick={onPick} showAdditionalMarkets />
+      </div>
+    </div>
+  </Dialog>;
+}
+
+const EventCard = React.memo(function EventCard({ match, index, sport, picks, onPick, onOpenGame, virtual = false, virtualKey = '', virtualState = null, category, oddsChanges = {} }) {
   const matchId = String(match.parent_match_id || match.game_id || `match-${index}`);
   const isAll = sport.id === 'all';
   const sportName = isAll ? String(match.sport_name || 'Sport') : sport.name;
@@ -573,7 +891,7 @@ const EventCard = React.memo(function EventCard({ match, index, sport, picks, on
       <div className={`score${status === 'Upcoming' ? ' score--upcoming' : ''}`}>{virtualState ? `${virtualState.homeScore} : ${virtualState.awayScore}` : status === 'Live' && /^\d+:\d+$/.test(String(match.result || '')) ? String(match.result).replace(':', ' : ') : status === 'Finished' && score ? `${score[0]} : ${score[1]}` : status === 'Live' ? 'LIVE' : 'VS'}</div>
     </div>
     {virtualState?.goal && <div className="virtual-goal-alert" role="status"><strong>GOAL!</strong><span>{virtualState.goal.team}</span></div>}
-    <MarketOdds match={marketMatch} category={cardCategory} picks={picks} onPick={onPick} virtualKey={virtualKey} virtual={virtual} bettingOpen={virtualState?.status === 'Upcoming'} oddsChanges={oddsChanges} />
+    <MarketOdds match={marketMatch} category={cardCategory} picks={picks} onPick={onPick} onOpenGame={() => onOpenGame?.(marketMatch, cardCategory)} virtualKey={virtualKey} virtual={virtual} bettingOpen={virtualState?.status === 'Upcoming'} oddsChanges={oddsChanges} />
   </article>
 });
 
@@ -654,6 +972,22 @@ function App() {
   const [jackpotBetsModal, setJackpotBetsModal] = useState(false);
   const [virtualBetsModal, setVirtualBetsModal] = useState(false);
   const [shareSlipModal, setShareSlipModal] = useState(false);
+  const [selectedGame, setSelectedGame] = useState(null);
+  const [pendingGameMatchId, setPendingGameMatchId] = useState(() => resolveGameMarketsFromPath(window.location.pathname)?.matchId || '');
+  const openGameMarkets = useCallback((match, category) => {
+    const path = gameMarketsPath(match);
+    if (normalizePath(window.location.pathname) !== path) {
+      window.history.pushState({ page: 'sports', gameMarkets: true }, '', path);
+    }
+    setPendingGameMatchId('');
+    setSelectedGame({ match, category });
+  }, []);
+  const closeGameMarkets = useCallback(() => {
+    setSelectedGame(null);
+    if (!resolveGameMarketsFromPath(window.location.pathname)) return;
+    if (window.history.state?.gameMarkets) window.history.back();
+    else window.history.replaceState({ page: 'sports' }, '', PAGE_PATHS.sports);
+  }, []);
   const [shareSlipCode, setShareSlipCode] = useState('');
   const [accountTab, setAccountTab] = useState('overview');
 
@@ -667,6 +1001,14 @@ function App() {
   const [fixtureDays, setFixtureDays] = useState([]);
   const [competitionId, setCompetitionId] = useState('all');
   const [matches, setMatches] = useState([]);
+  useEffect(() => {
+    if (!pendingGameMatchId) return;
+    const match = matches.find((item) => String(item.parent_match_id || item.game_id || '') === pendingGameMatchId);
+    if (!match) return;
+    const category = /srl/i.test(String(match.competition_name || '')) ? 'SRL' : 'Sportsbook';
+    setSelectedGame({ match, category });
+    setPendingGameMatchId('');
+  }, [matches, pendingGameMatchId]);
   const [popularUpcomingMatches, setPopularUpcomingMatches] = useState([]);
   const [popularUpcomingLoading, setPopularUpcomingLoading] = useState(false);
   const [popularUpcomingError, setPopularUpcomingError] = useState('');
@@ -1185,6 +1527,16 @@ function App() {
       }
       authReturnPathRef.current = null;
       setAuthModalState('');
+      const gameRoute = resolveGameMarketsFromPath(currentPath);
+      if (gameRoute) {
+        setSelectedGame(null);
+        setPendingGameMatchId(gameRoute.matchId);
+        setPage('sports');
+        setPromotionSlug('');
+        return;
+      }
+      setPendingGameMatchId('');
+      setSelectedGame(null);
       const next = resolvePageFromPath(currentPath);
       const promotion = resolvePromotionFromPath(currentPath);
       setPromotionSlug(promotion?.slug || '');
@@ -1200,12 +1552,18 @@ function App() {
     const currentPage = resolvePageFromPath(currentPath);
     const authRoute = resolveAuthModalFromPath(currentPath);
     const promotion = resolvePromotionFromPath(currentPath);
+    const gameRoute = resolveGameMarketsFromPath(currentPath);
     if (authRoute) {
       if (window.location.pathname !== currentPath) {
         window.history.replaceState(window.history.state, '', currentPath);
       }
     } else if (promotion) {
       setPromotionSlug(promotion.slug);
+      if (window.location.pathname !== currentPath) {
+        window.history.replaceState(window.history.state, '', currentPath);
+      }
+    } else if (gameRoute) {
+      setPendingGameMatchId(gameRoute.matchId);
       if (window.location.pathname !== currentPath) {
         window.history.replaceState(window.history.state, '', currentPath);
       }
@@ -1221,18 +1579,21 @@ function App() {
   useEffect(() => {
     const authRoute = resolveAuthModalFromPath(window.location.pathname);
     const promotion = PROMOTIONS.find((item) => item.slug === promotionSlug);
-    const title = authRoute === 'join'
+    const gameTitle = selectedGame
+      ? `${selectedGame.match.home_team || 'Home team'} vs ${selectedGame.match.away_team || 'Away team'} Markets`
+      : '';
+    const title = gameTitle || (authRoute === 'join'
       ? 'Join Now'
       : authRoute === 'signin'
         ? 'Log In'
         : page === 'promotion-detail'
           ? promotion?.title || 'Promotion'
-          : PAGE_TITLES[page] || 'Sports';
+          : PAGE_TITLES[page] || 'Sports');
     document.title = `VyroBet — ${title}`;
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
     document.querySelector('link[rel="canonical"]')?.setAttribute('href', canonicalUrl);
     document.querySelector('meta[property="og:url"]')?.setAttribute('content', canonicalUrl);
-  }, [page, promotionSlug, authModal]);
+  }, [page, promotionSlug, authModal, selectedGame]);
 
   const copyReferralLink = async () => {
     if (!account.referralCode) return;
@@ -1351,7 +1712,8 @@ function App() {
         match_id: pick.matchId, home_team: pick.homeTeam, away_team: pick.awayTeam,
         sport_id: pick.sportId, sport_name: pick.sportName, competition_id: pick.competitionId,
         competition_name: pick.competitionName, start_time: pick.startTime, market: pick.marketName,
-        market_specifiers: pick.marketSpecifiers, outcome_id: pick.outcomeId, outcome_key: pick.outcomeKey,
+        market_specifiers: pick.marketSpecifiers, market_subtype_id: pick.marketSubtypeId,
+        outcome_id: pick.outcomeId, outcome_key: pick.outcomeKey,
         selection: pick.pick, odds: pick.odds, category: pick.category,
       }));
       const betDetails = {
@@ -2901,7 +3263,7 @@ function App() {
           </div>
           {needsIndependentPopularFixtures && popularUpcomingError && <p className="popular-fixtures__empty" role="status">{popularUpcomingError}</p>}
           {popularFixtureMatches.length
-            ? <div className="popular-fixtures__slide" key={`${popularFixtureMatches[activePopularSlide].parent_match_id || popularFixtureMatches[activePopularSlide].game_id || activePopularSlide}`}><EventCard match={popularFixtureMatches[activePopularSlide]} index={activePopularSlide} sport={{ id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} category="Sportsbook" oddsChanges={oddsChanges} /></div>
+            ? <div className="popular-fixtures__slide" key={`${popularFixtureMatches[activePopularSlide].parent_match_id || popularFixtureMatches[activePopularSlide].game_id || activePopularSlide}`}><EventCard match={popularFixtureMatches[activePopularSlide]} index={activePopularSlide} sport={{ id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} category="Sportsbook" oddsChanges={oddsChanges} /></div>
             : <p className="popular-fixtures__empty">{(needsIndependentPopularFixtures ? popularUpcomingLoading : eventsLoading) ? 'Loading upcoming top-league fixtures…' : 'Upcoming matches across available fixture dates will appear here when available.'}</p>}
         </section>}
         <div className="sports-sidebar__heading"><div className="section-label">SPORTS</div><button className="sports-sidebar__close" type="button" aria-label="Close sports menu" onClick={() => setMobileSidebar(false)}>×</button></div>
@@ -2947,7 +3309,7 @@ function App() {
         <div className="event-list" aria-busy={eventsLoading}>
           {eventsLoading
             ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>)
-            : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} oddsChanges={oddsChanges} />)}
+            : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} oddsChanges={oddsChanges} />)}
           {!eventsLoading && fixtureLimit < visibleMatches.length && <>
             <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>
             <div className="fixture-load-sentinel" ref={fixtureLoadMoreRef} aria-hidden="true" />
@@ -3003,7 +3365,7 @@ function App() {
         const key = virtual ? `${category}:${virtualCycle}:${String(match.parent_match_id || match.game_id || `virtual-${index}`)}` : '';
         const state = key ? virtualStateFor(key) : null;
         const feedMatch = virtual ? { ...match, sport_id: match.sport_id || 'soccer', sport_name: match.sport_name || leagueLabel } : match;
-        return <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={feedMatch} index={index} sport={{ id: 'all', name: leagueLabel }} picks={picks} onPick={choosePick} virtual={virtual} virtualKey={key} virtualState={state} category={virtual ? 'Virtuals' : 'SRL'} />;
+        return <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={feedMatch} index={index} sport={{ id: 'all', name: leagueLabel }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} virtual={virtual} virtualKey={key} virtualState={state} category={virtual ? 'Virtuals' : 'SRL'} />;
       })}</div>}{leagueMatches.length > 0 && leagueStatus && <p className="feed-status" role="status">{leagueStatus}</p>}{!leagueMatches.length && <div className="vyro-feed-empty"><strong>{leagueStatus || 'No fixtures added yet'}</strong><p>{leagueCategory === 'srl' ? 'Upcoming simulated reality league games and odds are loaded from the sports feed.' : 'No upcoming fixtures are available for this league.'}</p></div>}</section>
       <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} className="bet-slip--league" bettingOpen={virtualBettingOpen} onShare={shareSlip} />
       <section className="vyro-results">
@@ -3455,6 +3817,7 @@ function App() {
     </nav>
     {shouldShowSlip && picks.length > 0 && <button className="mobile-slip-bar" type="button" aria-controls="bet-slip-modal" aria-haspopup="dialog" onClick={() => setSlipModal(true)}><span className="mobile-slip-bar__details"><strong>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong><span>{useRegistrationBonus ? 'Potential winnings' : 'Potential return'} {kes(Number(stake) * (useRegistrationBonus ? Math.max(0, picks.reduce((value, pick) => value * Number(pick.odds || 1), 1) - 1) : picks.reduce((value, pick) => value * Number(pick.odds || 1), 1)))}</span></span><span className="mobile-slip-bar__action">View bet slip →</span></button>}
 
+    <GameMarketsDialog match={selectedGame?.match} category={selectedGame?.category} picks={picks} onPick={choosePick} onClose={closeGameMarkets} />
     <Dialog open={slipModal} onClose={() => setSlipModal(false)} className={`bet-slip-modal${page === 'vyro-league' ? ' bet-slip-modal--league' : ''}`} labelledBy="bet-slip-modal-title"><div className="bet-slip-modal__panel"><div className="bet-slip-modal__top"><div><p className="eyebrow eyebrow--small">{page === 'vyro-league' ? 'VYRO LEAGUE / SRL PICKS' : 'YOUR PICKS'}</p><h2 id="bet-slip-modal-title">{page === 'vyro-league' ? 'League bet slip' : 'Bet slip'}</h2><span className="bet-slip-modal__count">{picks.length} {picks.length === 1 ? 'pick' : 'picks'}</span></div><div className="bet-slip-modal__balance"><span>Available balance</span><strong>{kes(balance)}</strong><small>Registration bonus: {kes(bonusBalance)}</small></div><button className="bet-slip-modal__close" type="button" aria-label="Close bet slip" onClick={() => setSlipModal(false)}>×</button></div><BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} /></div></Dialog>
 
     <Dialog open={resultsModal} onClose={() => setResultsModal(false)} className="live-results-modal" labelledBy="live-results-title"><div className="live-results-modal__panel"><section className="live-results"><div className="live-results__heading"><div><p className="eyebrow eyebrow--small">CONFIRMED FINAL SCORES</p><h3 id="live-results-title">Full-time results</h3></div><div className="live-results__heading-actions"><span className="live-results__count">{liveResults.length || sportsBookResults.length} results</span><button className="live-results-modal__close" type="button" aria-label="Close full-time results" onClick={() => setResultsModal(false)}>×</button></div></div><div className="live-results__controls"><label htmlFor="live-results-day">Results date</label><input id="live-results-day" type="date" value={resultDate} onChange={(event) => setResultDate(event.target.value)} /><button className="live-results__refresh" type="button" disabled={resultLoading} onClick={loadResults}>{resultLoading ? 'Loading…' : 'Load results'}</button></div><p className="live-results__status" role="status" aria-live="polite">{resultStatus}</p><div className="live-results__list" aria-live="polite">{(liveResults.length ? liveResults : sportsBookResults).slice((liveResultPage - 1) * PAGE_SIZE, liveResultPage * PAGE_SIZE).map((result, index) => <article className="live-result" key={`${result.matchId}-${index}`}><div className="live-result__fixture"><strong className="live-result__teams">{result.fixtureName || `${result.homeTeam} vs ${result.awayTeam}`}</strong><span className="live-result__meta">{[result.sportName, result.competitionName, result.startTime].filter(Boolean).join(' · ')}</span></div><strong className="live-result__score">{result.score || 'Score unavailable'}</strong><span className={`live-result__status${result.statusLabel === 'AP' ? ' is-after-penalties' : ''}`}>{result.statusLabel || 'FT'}</span></article>)}{!(liveResults.length || sportsBookResults.length) && <p className="live-results__empty">Choose a date and load provider-confirmed full-time results.</p>}</div><Pagination page={liveResultPage} count={(liveResults.length || sportsBookResults.length)} onChange={setLiveResultPage} label="Full-time result pages" /></section></div></Dialog>

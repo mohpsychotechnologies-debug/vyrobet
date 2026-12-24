@@ -9,6 +9,7 @@ import { validateRegistrationBonusProviderLegs } from './src/shared/registration
 const root = dirname(fileURLToPath(import.meta.url));
 const apiUrl = new URL('https://api.pushvault.shop/api/v1/sports/odibets/sport');
 const liveApiUrl = new URL('https://api.pushvault.shop/api/v1/sports/odibets/live');
+const eventMarketsApiUrl = new URL('https://api.pushvault.shop/api/v1/sports/odibets/sportevent');
 const casinoGamesApiUrl = new URL('https://app.pushvault.shop/api/v1/catalog/games');
 const legacyCasinoGamesApiUrl = new URL('https://api.pushvault.shop/api/v1/admin/site-games?section=chicken-games&page=1&limit=60&partnerCode=SQUIM');
 const pushvaultLaunchApiUrl = new URL('https://app.pushvault.shop/api/v1/launch/token');
@@ -1042,6 +1043,48 @@ async function handleCatalog(requestUrl, response) {
   }
 }
 
+async function fetchProviderEventMarkets(eventId, subTypeId = '') {
+  const upstreamUrl = new URL(eventMarketsApiUrl);
+  upstreamUrl.searchParams.set('id', eventId);
+  if (subTypeId) upstreamUrl.searchParams.set('sub_type_id', subTypeId);
+  const upstreamResponse = await fetch(upstreamUrl, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!upstreamResponse.ok) {
+    throw new Error(`Sports API returned HTTP ${upstreamResponse.status}.`);
+  }
+  const payload = await upstreamResponse.json();
+  if (payload?.status_code !== 200
+    || !payload.data
+    || !Array.isArray(payload.data.markets_list)
+    || !Array.isArray(payload.data.markets)) {
+    throw new Error('Sports API returned invalid event markets.');
+  }
+  return payload;
+}
+
+async function handleEventMarkets(requestUrl, response) {
+  const eventId = String(requestUrl.searchParams.get('id') || '').trim();
+  const subTypeId = String(requestUrl.searchParams.get('sub_type_id') || '').trim();
+  if (!/^\d+$/.test(eventId)) {
+    sendJson(response, 400, { error: 'Provide a valid event ID.' });
+    return;
+  }
+  if (subTypeId && !/^\d+$/.test(subTypeId)) {
+    sendJson(response, 400, { error: 'Provide a valid market type ID.' });
+    return;
+  }
+
+  try {
+    const payload = await fetchProviderEventMarkets(eventId, subTypeId);
+    sendJson(response, 200, payload);
+  } catch (error) {
+    console.error('Sports event markets request failed:', error);
+    sendJson(response, 502, { error: 'Unable to load additional markets for this event.' });
+  }
+}
+
 async function getAllLiveMatches() {
   const overview = await getProviderData({ perPage: 200, live: true });
   if (!Array.isArray(overview.data.sports)) {
@@ -1263,6 +1306,10 @@ async function handleBonusBet(request, response) {
         sendJson(response, 400, { error: 'Registration bonus is only valid on sportsbook bets.' });
         return;
       }
+      if (leg?.market_subtype_id && !/^\d+$/.test(String(leg.market_subtype_id))) {
+        sendJson(response, 400, { error: 'A selected market is invalid. Refresh your bet slip.' });
+        return;
+      }
       if (!isValidDay(day) || !/^\d+$/.test(sportId) || !/^\d+$/.test(competitionId)) {
         sendJson(response, 400, { error: 'A selected fixture is missing valid sportsbook details. Refresh your bet slip.' });
         return;
@@ -1289,7 +1336,48 @@ async function handleBonusBet(request, response) {
       }
       return result.data.matches;
     });
-    const verifiedLegs = validateRegistrationBonusProviderLegs(legs, fixtures);
+    const legsToHydrate = legs.filter((leg) => {
+      const subtypeId = String(leg.market_subtype_id || '');
+      if (!subtypeId) return false;
+      const fixture = fixtures.find((item) => String(item?.parent_match_id || item?.game_id || '') === String(leg.match_id));
+      if (!fixture) return false;
+      return !(Array.isArray(fixture.markets) ? fixture.markets : []).some((market) => (
+        String(market.sub_type_id || '') === subtypeId
+          && String(market.specifiers || '') === String(leg.market_specifiers || '')
+          && (Array.isArray(market.outcomes) ? market.outcomes : []).some((outcome) => (
+            String(outcome.outcome_id || outcome.outcome_key || outcome.outcome_name || '') === String(leg.outcome_id || '')
+            && ((outcome.active ?? outcome.status) === 1 || (outcome.active ?? outcome.status) === '1' || (outcome.active ?? outcome.status) === true)
+          ))
+      ));
+    });
+    const additionalMarketResults = await mapWithConcurrency(legsToHydrate, 6, async (leg) => {
+      const eventMarkets = await fetchProviderEventMarkets(String(leg.match_id), String(leg.market_subtype_id));
+      const marketName = String(leg.market || '').trim();
+      return {
+        matchId: String(leg.match_id),
+        markets: eventMarkets.data.markets.map((market) => ({
+          ...market,
+          odd_type: market.odd_type || marketName || `Market ${leg.market_subtype_id}`,
+        })),
+      };
+    });
+    const failedMarketResult = additionalMarketResults.find((result) => result?.error);
+    if (failedMarketResult) {
+      console.error('Unable to verify additional registration bonus markets:', failedMarketResult.error);
+      const error = new Error('Unable to verify current sportsbook markets. Please try again.');
+      error.statusCode = 502;
+      throw error;
+    }
+    const verifiedFixtures = fixtures.map((fixture) => {
+      const matchId = String(fixture?.parent_match_id || fixture?.game_id || '');
+      const additionalMarkets = additionalMarketResults
+        .filter((result) => result.matchId === matchId)
+        .flatMap((result) => result.markets);
+      return additionalMarkets.length
+        ? { ...fixture, markets: [...(Array.isArray(fixture.markets) ? fixture.markets : []), ...additionalMarkets] }
+        : fixture;
+    });
+    const verifiedLegs = validateRegistrationBonusProviderLegs(legs, verifiedFixtures);
     const market = verifiedLegs.map((leg) => `${leg.home_team} vs ${leg.away_team}`).join(' | ');
     const selection = verifiedLegs.map((leg) => `${leg.selection} @ ${leg.odds.toFixed(2)}`).join(' | ');
     const bet = await supabaseRpc('place_bonus_bet', {
@@ -1695,9 +1783,23 @@ async function handleEvents(requestUrl, response, request) {
   }
 }
 
+const strippedApiPaths = new Set([
+  '/catalog',
+  '/events',
+  '/events/all',
+  '/live',
+  '/vyro-league',
+  '/results',
+  '/event-markets',
+]);
+
 const server = createServer(async (request, response) => {
   try {
     const requestUrl = new URL(request.url || '/', 'http://localhost');
+    if (strippedApiPaths.has(requestUrl.pathname)
+      && (requestUrl.pathname !== '/live' || String(request.headers.accept || '').includes('application/json'))) {
+      requestUrl.pathname = `/api${requestUrl.pathname}`;
+    }
     if (requestUrl.pathname === '/api/casino/launch') {
       await handleCasinoLaunch(request, response);
       return;
@@ -1732,13 +1834,14 @@ const server = createServer(async (request, response) => {
       await handleEvents(requestUrl, response, request);
       return;
     }
-    if (requestUrl.pathname === '/api/catalog' || requestUrl.pathname === '/api/events' || requestUrl.pathname === '/api/events/all' || requestUrl.pathname === '/api/vyro-league' || requestUrl.pathname === '/api/live' || requestUrl.pathname === '/api/casino/games' || requestUrl.pathname === '/api/results') {
+    if (requestUrl.pathname === '/api/catalog' || requestUrl.pathname === '/api/events' || requestUrl.pathname === '/api/events/all' || requestUrl.pathname === '/api/vyro-league' || requestUrl.pathname === '/api/live' || requestUrl.pathname === '/api/casino/games' || requestUrl.pathname === '/api/results' || requestUrl.pathname === '/api/event-markets') {
       if (request.method !== 'GET') {
         response.setHeader('Allow', 'GET');
         sendJson(response, 405, { error: 'Method not allowed.' });
         return;
       }
       if (requestUrl.pathname === '/api/catalog') await handleCatalog(requestUrl, response);
+      else if (requestUrl.pathname === '/api/event-markets') await handleEventMarkets(requestUrl, response);
       else if (requestUrl.pathname === '/api/casino/games') await handleCasinoGames(response);
       else if (requestUrl.pathname === '/api/live') await handleLive(requestUrl, response);
       else if (requestUrl.pathname === '/api/events/all') await handleAllEvents(requestUrl, response);
@@ -1755,7 +1858,10 @@ const server = createServer(async (request, response) => {
     }
     let filePath;
     let contentType;
-    const asset = staticFiles.get(requestUrl.pathname);
+    const asset = staticFiles.get(requestUrl.pathname)
+      || (/^\/sports\/[^/]+\/[^/]+$/.test(requestUrl.pathname)
+        ? ['dist/index.html', 'text/html; charset=utf-8']
+        : null);
     if (asset) {
       const [fileName, mappedContentType] = asset;
       filePath = join(root, fileName);
