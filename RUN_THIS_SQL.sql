@@ -64,8 +64,28 @@ BEGIN
     IF v_bet.bet_legs IS NOT NULL AND jsonb_array_length(v_bet.bet_legs) > 0 THEN
       FOR v_leg IN SELECT * FROM jsonb_array_elements(v_bet.bet_legs)
       LOOP
-        v_total_odds := v_total_odds * COALESCE((v_leg->>'odds')::NUMERIC, 1.0);
+        -- Extract odds, ensure it's a valid number between 1.01 and 1000
+        DECLARE
+          v_leg_odds NUMERIC;
+        BEGIN
+          v_leg_odds := COALESCE((v_leg->>'odds')::NUMERIC, 1.0);
+          -- Cap individual leg odds at 1000 to prevent insane multipliers
+          IF v_leg_odds < 1.01 THEN
+            v_leg_odds := 1.01;
+          ELSIF v_leg_odds > 1000 THEN
+            v_leg_odds := 1000;
+          END IF;
+          v_total_odds := v_total_odds * v_leg_odds;
+        EXCEPTION WHEN OTHERS THEN
+          -- If odds parsing fails, use 1.0
+          v_total_odds := v_total_odds * 1.0;
+        END;
       END LOOP;
+      
+      -- Cap total odds at 100,000 to prevent astronomical payouts
+      IF v_total_odds > 100000 THEN
+        v_total_odds := 100000;
+      END IF;
     ELSE
       -- Fallback: if no bet_legs, assume odds of 2.0
       v_total_odds := 2.0;
@@ -82,6 +102,11 @@ BEGIN
       -- Regular bet: payout = stake * odds
       v_payout := v_bet.stake * v_total_odds;
       v_bonus_payout := 0;
+    END IF;
+
+    -- Cap maximum payout at 10 million KES to prevent errors
+    IF v_payout > 10000000 THEN
+      v_payout := 10000000;
     END IF;
 
     -- Credit cash balance
@@ -118,9 +143,11 @@ BEGIN
     v_result := json_build_object(
       'bet_id', p_bet_id,
       'status', p_status,
+      'stake', v_bet.stake,
       'total_odds', v_total_odds,
       'payout', v_payout,
-      'bonus_returned', v_bonus_payout
+      'bonus_returned', v_bonus_payout,
+      'bet_legs_count', COALESCE(jsonb_array_length(v_bet.bet_legs), 0)
     );
   END IF;
 
