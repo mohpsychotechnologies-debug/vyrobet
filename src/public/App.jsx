@@ -3355,11 +3355,6 @@ function App() {
             </article>;
           }) : <p className="casino-games-empty">No games match this category.</p>}
         </div>
-      </section><section className="casino-launch-panel">
-        <div className="casino-panel-heading"><div><p className="eyebrow eyebrow--small">PROVIDER EMBED</p><h3>{casinoLaunchTitle || 'Game access'}</h3></div><span className="casino-launch-indicator">{casinoLaunchEnabled ? `${casinoGames.filter((game) => game.gameKey && game.iframeBaseUrl).length} secure launches` : 'Launch disabled'}</span></div>
-        {casinoLaunchError && <p className="casino-integration-error" role="alert">{casinoLaunchError}</p>}
-        {casinoLaunchUrl && <div className="casino-game-frame is-active"><div className="casino-game-frame__session"><div className="casino-game-frame__session-bar"><strong>{casinoLaunchTitle}</strong><button className="casino-game-action" type="button" onClick={closeCasinoGame}>Close game</button></div><iframe title={`${casinoLaunchTitle} casino game`} src={casinoLaunchUrl} allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="no-referrer" /></div></div>}
-        <p className="casino-integration-note">PushVault launches require active server credentials, wallet callbacks, and provider certification.</p>
       </section></div><p className="preview-disclaimer">Casino play uses your Vyrobet cash balance and is available only when the secure PushVault integration is enabled.</p>
     </section>}
 
