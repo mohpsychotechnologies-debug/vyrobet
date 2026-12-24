@@ -23,13 +23,24 @@ button { color: inherit; }
 a { color: inherit; text-decoration: none; }
 [hidden] { display: none !important; }
 
-.admin-auth-modal { width: min(420px, calc(100% - 32px)); padding: 0; border: 1px solid #5a4071; border-radius: 12px; background: #171220; color: var(--text); box-shadow: 0 24px 80px #000b; }
-.admin-auth-modal::backdrop { background: rgba(5, 3, 10, .86); backdrop-filter: blur(5px); }
-.admin-auth-card { display: grid; gap: 8px; padding: 28px; }.admin-auth-card .admin-brand__logo--auth { width: min(190px, 100%); height: 95px; margin-bottom: 5px; }.admin-auth-card h2 { margin: 3px 0 2px; font: 600 23px var(--display); }.admin-auth-card p { margin: 0 0 8px; color: #a99eb5; font-size: 10px; line-height: 1.55; }.admin-auth-card label { margin-top: 5px; color: #c5bacf; font-size: 9px; font-weight: 600; }.admin-auth-card input { width: 100%; height: 42px; padding: 0 11px; border: 1px solid #4a385a; border-radius: 7px; outline: 0; background: #100c19; color: #eee8f5; }.admin-auth-card input:focus { border-color: #a452d8; }.admin-auth-card .admin-button { margin-top: 8px; }.admin-auth-card #admin-auth-status { min-height: 16px; color: #c98aff; font-size: 9px; }
+.admin-auth-modal { width: min(480px, calc(100% - 32px)); padding: 0; border: 1px solid #8b4db3; border-radius: 16px; background: linear-gradient(155deg, #2a1d3a, #1a1426 55%); color: var(--text); box-shadow: 0 32px 96px #000d, 0 0 0 1px rgba(194, 57, 255, .15) inset; }
+.admin-auth-modal::backdrop { background: rgba(5, 3, 10, .88); backdrop-filter: blur(10px); }
+.admin-auth-card { display: grid; gap: 10px; padding: 40px 36px; position: relative; }
+.admin-auth-card::before { position: absolute; top: 0; right: 0; left: 0; height: 4px; border-radius: 16px 16px 0 0; background: linear-gradient(90deg, #c23fff, #6b4aff, #3878ff); content: ''; }
+.admin-auth-card .admin-brand__logo--auth { width: min(220px, 100%); height: 110px; margin-bottom: 10px; padding: 10px; border: 2px solid rgba(194, 57, 255, .35); border-radius: 18px; background: linear-gradient(135deg, rgba(194, 57, 255, .1), rgba(56, 120, 255, .1)); box-shadow: 0 8px 24px rgba(194, 57, 255, .25), 0 0 0 1px rgba(255, 255, 255, .06) inset; object-fit: contain; }
+.admin-auth-card h2 { margin: 5px 0 4px; font: 700 28px/1.1 var(--display); background: linear-gradient(135deg, #fff 0%, #e8d4ff 50%, #c89fff 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+.admin-auth-card p { margin: 0 0 10px; color: #bfb1cd; font-size: 11px; line-height: 1.6; }
+.admin-auth-card label { margin-top: 8px; color: #d5c8e0; font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+.admin-auth-card input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid #5a4071; border-radius: 10px; outline: 0; background: rgba(16, 12, 25, .6); color: #f5f0fa; font-size: 14px; transition: all .2s ease; }
+.admin-auth-card input:focus { border-color: #c23fff; background: rgba(16, 12, 25, .9); box-shadow: 0 0 0 3px rgba(194, 57, 255, .15); }
+.admin-auth-card .admin-button { margin-top: 12px; }
+.admin-auth-card #admin-auth-status { min-height: 18px; color: #d99aff; font-size: 10px; font-weight: 500; }
+.admin-eyebrow { display: inline-flex; padding: 6px 12px; margin-bottom: 8px; border: 1px solid rgba(194, 57, 255, .35); border-radius: 999px; background: linear-gradient(135deg, rgba(194, 57, 255, .12), rgba(107, 74, 255, .12)); color: #e5c8ff; font-size: 9px; font-weight: 700; letter-spacing: .15em; }
 
 .admin-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 3; width: 238px; display: flex; flex-direction: column; overflow-y: auto; padding: 24px 16px; border-right: 1px solid var(--line); background: var(--sidebar); }
 .admin-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 0 8px 24px; }
-.admin-brand__logo { width: 160px; max-width: 100%; height: 80px; display: block; padding: 2px; border: 1px solid #e8e4ed; border-radius: 6px; background: #fff; object-fit: contain; }
+.admin-brand__logo { width: 180px; max-width: 100%; height: 90px; display: block; padding: 8px; border: 2px solid rgba(194, 57, 255, .35); border-radius: 14px; background: linear-gradient(135deg, rgba(255, 255, 255, .98), rgba(248, 245, 252, .98)); box-shadow: 0 8px 24px rgba(0, 0, 0, .15), 0 0 0 1px rgba(194, 57, 255, .2) inset, 0 2px 8px rgba(194, 57, 255, .15); object-fit: contain; transition: all .25s ease; }
+.admin-brand__logo:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(0, 0, 0, .2), 0 0 0 1px rgba(194, 57, 255, .3) inset, 0 4px 16px rgba(194, 57, 255, .25); }
 .admin-brand__label { color: #8e8299; font: 700 8px var(--font); letter-spacing: .16em; }
 .admin-nav { display: grid; gap: 5px; }
 .admin-nav__item { width: 100%; min-height: 43px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #aaa0b5; text-align: left; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -141,7 +152,8 @@ a { color: inherit; text-decoration: none; }
 body { background: radial-gradient(ellipse at 82% -12%, rgba(194, 57, 255, .16), transparent 38rem), radial-gradient(ellipse at 15% 92%, rgba(79, 124, 255, .08), transparent 42rem), var(--bg); }
 .admin-sidebar { width: 252px; padding: 26px 15px 20px; border-right-color: rgba(194, 57, 255, .17); background: linear-gradient(180deg, rgba(20, 14, 30, .98), rgba(12, 9, 18, .98)); backdrop-filter: blur(18px); }
 .admin-brand { padding-bottom: 22px; }
-.admin-brand__logo { border-color: rgba(194, 57, 255, .28); border-radius: 12px; box-shadow: 0 12px 32px #0004, 0 0 24px rgba(194, 57, 255, .1); }
+.admin-brand__logo { border-color: rgba(194, 57, 255, .4); border-radius: 16px; box-shadow: 0 16px 40px rgba(0, 0, 0, .2), 0 0 32px rgba(194, 57, 255, .15), 0 0 0 1px rgba(194, 57, 255, .25) inset; }
+.admin-brand__logo:hover { transform: translateY(-3px); box-shadow: 0 20px 48px rgba(0, 0, 0, .25), 0 0 40px rgba(194, 57, 255, .2), 0 0 0 1px rgba(194, 57, 255, .35) inset; }
 .admin-brand__label { display: inline-flex; padding: 5px 9px; border: 1px solid rgba(194, 57, 255, .25); border-radius: 999px; background: rgba(194, 57, 255, .08); color: #d7b5f0; font-size: 9px; }
 .admin-nav { gap: 7px; }
 .admin-nav__item { min-height: 45px; gap: 10px; padding: 0 10px; border: 1px solid transparent; border-radius: 10px; transition: background .16s, border-color .16s, color .16s, transform .16s; }

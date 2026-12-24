@@ -938,7 +938,7 @@ export default function AdminApp() {
     <dialog className="admin-auth-modal" ref={authDialog} aria-labelledby="admin-auth-title" onCancel={(event) => event.preventDefault()}>
       <form className="admin-auth-card" onSubmit={signIn}>
         <img className="admin-brand__logo admin-brand__logo--auth" src="/vyrobet-logo.png" alt="Vyrobet" />
-        <p className="admin-eyebrow">SUPABASE ADMIN</p><h2 id="admin-auth-title">Admin sign in</h2>
+        <span className="admin-eyebrow">SUPABASE ADMIN</span><h2 id="admin-auth-title">Admin sign in</h2>
         <p>Sign in with an account marked as admin in Supabase.</p>
         <label htmlFor="admin-auth-email">Email address</label>
         <input id="admin-auth-email" type="email" autoComplete="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} />
