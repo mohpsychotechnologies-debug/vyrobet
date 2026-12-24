@@ -845,24 +845,24 @@ function GameMarketsDialog({ match, category, picks, onPick, onClose }) {
   const meta = [match.sport_name, match.competition_name, formatStartTime(match.start_time)]
     .filter(Boolean)
     .map((item) => String(item));
-  return <Dialog open onClose={onClose} className="game-markets-modal" labelledBy="game-markets-title">
-    <div className="game-markets-modal__panel">
-      <header className="game-markets-modal__header">
+  return <div className="game-markets-page">
+    <div className="game-markets-page__container">
+      <header className="game-markets-page__header">
+        <button className="game-markets-page__back" type="button" aria-label="Back to fixtures" onClick={onClose}>← Back</button>
         <div>
           <p className="eyebrow eyebrow--small">MATCH MARKETS</p>
           <h2 id="game-markets-title">{home} vs {away}</h2>
-          <div className="game-markets-modal__meta" aria-label="Fixture details">
-            {meta.map((item, index) => <span className="game-markets-modal__meta-item" key={`${index}:${item}`}>{item}</span>)}
-            <span className={`game-markets-modal__status game-markets-modal__status--${status.toLowerCase()}`}>{statusLabel}</span>
+          <div className="game-markets-page__meta" aria-label="Fixture details">
+            {meta.map((item, index) => <span className="game-markets-page__meta-item" key={`${index}:${item}`}>{item}</span>)}
+            <span className={`game-markets-page__status game-markets-page__status--${status.toLowerCase()}`}>{statusLabel}</span>
           </div>
         </div>
-        <button className="game-markets-modal__close" type="button" aria-label="Close match markets" onClick={onClose}>×</button>
       </header>
-      <div className="game-markets-modal__content">
+      <div className="game-markets-page__content">
         <MarketOdds match={match} category={category} picks={picks} onPick={onPick} showAdditionalMarkets />
       </div>
     </div>
-  </Dialog>;
+  </div>;
 }
 
 const EventCard = React.memo(function EventCard({ match, index, sport, picks, onPick, onOpenGame, virtual = false, virtualKey = '', virtualState = null, category, oddsChanges = {} }) {
@@ -3306,17 +3306,23 @@ function App() {
           </div>
         </div>
         {page === 'live' && <div className="live-results-shortcut-row"><button className="live-results-shortcut" type="button" aria-controls="live-results" onClick={() => { setResultsModal(true); setResultDate((value) => value || providerDay()); }}>{'Full-time results'}<span className="live-results-shortcut__count">{sportsBookResults.length}</span><span aria-hidden="true">↓</span></button></div>}
-        <div className="event-list" aria-busy={eventsLoading}>
-          {eventsLoading
-            ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>)
-            : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} oddsChanges={oddsChanges} />)}
-          {!eventsLoading && fixtureLimit < visibleMatches.length && <>
-            <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>
-            <div className="fixture-load-sentinel" ref={fixtureLoadMoreRef} aria-hidden="true" />
-          </>}
-        </div>
-        <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>
-        <p className="preview-disclaimer">Place sportsbook bets using your account balance. Supported markets are settled automatically when final results are available.</p>
+        {selectedGame ? (
+          <GameMarketsDialog match={selectedGame.match} category={selectedGame.category} picks={picks} onPick={choosePick} onClose={closeGameMarkets} />
+        ) : (
+          <>
+            <div className="event-list" aria-busy={eventsLoading}>
+              {eventsLoading
+                ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>)
+                : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} oddsChanges={oddsChanges} />)}
+              {!eventsLoading && fixtureLimit < visibleMatches.length && <>
+                <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>
+                <div className="fixture-load-sentinel" ref={fixtureLoadMoreRef} aria-hidden="true" />
+              </>}
+            </div>
+            <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>
+            <p className="preview-disclaimer">Place sportsbook bets using your account balance. Supported markets are settled automatically when final results are available.</p>
+          </>
+        )}
       </div>
       {account.signedIn && <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} />}
     </section>}
@@ -3817,7 +3823,6 @@ function App() {
     </nav>
     {shouldShowSlip && picks.length > 0 && <button className="mobile-slip-bar" type="button" aria-controls="bet-slip-modal" aria-haspopup="dialog" onClick={() => setSlipModal(true)}><span className="mobile-slip-bar__details"><strong>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong><span>{useRegistrationBonus ? 'Potential winnings' : 'Potential return'} {kes(Number(stake) * (useRegistrationBonus ? Math.max(0, picks.reduce((value, pick) => value * Number(pick.odds || 1), 1) - 1) : picks.reduce((value, pick) => value * Number(pick.odds || 1), 1)))}</span></span><span className="mobile-slip-bar__action">View bet slip →</span></button>}
 
-    <GameMarketsDialog match={selectedGame?.match} category={selectedGame?.category} picks={picks} onPick={choosePick} onClose={closeGameMarkets} />
     <Dialog open={slipModal} onClose={() => setSlipModal(false)} className={`bet-slip-modal${page === 'vyro-league' ? ' bet-slip-modal--league' : ''}`} labelledBy="bet-slip-modal-title"><div className="bet-slip-modal__panel"><div className="bet-slip-modal__top"><div><p className="eyebrow eyebrow--small">{page === 'vyro-league' ? 'VYRO LEAGUE / SRL PICKS' : 'YOUR PICKS'}</p><h2 id="bet-slip-modal-title">{page === 'vyro-league' ? 'League bet slip' : 'Bet slip'}</h2><span className="bet-slip-modal__count">{picks.length} {picks.length === 1 ? 'pick' : 'picks'}</span></div><div className="bet-slip-modal__balance"><span>Available balance</span><strong>{kes(balance)}</strong><small>Registration bonus: {kes(bonusBalance)}</small></div><button className="bet-slip-modal__close" type="button" aria-label="Close bet slip" onClick={() => setSlipModal(false)}>×</button></div><BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} /></div></Dialog>
 
     <Dialog open={resultsModal} onClose={() => setResultsModal(false)} className="live-results-modal" labelledBy="live-results-title"><div className="live-results-modal__panel"><section className="live-results"><div className="live-results__heading"><div><p className="eyebrow eyebrow--small">CONFIRMED FINAL SCORES</p><h3 id="live-results-title">Full-time results</h3></div><div className="live-results__heading-actions"><span className="live-results__count">{liveResults.length || sportsBookResults.length} results</span><button className="live-results-modal__close" type="button" aria-label="Close full-time results" onClick={() => setResultsModal(false)}>×</button></div></div><div className="live-results__controls"><label htmlFor="live-results-day">Results date</label><input id="live-results-day" type="date" value={resultDate} onChange={(event) => setResultDate(event.target.value)} /><button className="live-results__refresh" type="button" disabled={resultLoading} onClick={loadResults}>{resultLoading ? 'Loading…' : 'Load results'}</button></div><p className="live-results__status" role="status" aria-live="polite">{resultStatus}</p><div className="live-results__list" aria-live="polite">{(liveResults.length ? liveResults : sportsBookResults).slice((liveResultPage - 1) * PAGE_SIZE, liveResultPage * PAGE_SIZE).map((result, index) => <article className="live-result" key={`${result.matchId}-${index}`}><div className="live-result__fixture"><strong className="live-result__teams">{result.fixtureName || `${result.homeTeam} vs ${result.awayTeam}`}</strong><span className="live-result__meta">{[result.sportName, result.competitionName, result.startTime].filter(Boolean).join(' · ')}</span></div><strong className="live-result__score">{result.score || 'Score unavailable'}</strong><span className={`live-result__status${result.statusLabel === 'AP' ? ' is-after-penalties' : ''}`}>{result.statusLabel || 'FT'}</span></article>)}{!(liveResults.length || sportsBookResults.length) && <p className="live-results__empty">Choose a date and load provider-confirmed full-time results.</p>}</div><Pagination page={liveResultPage} count={(liveResults.length || sportsBookResults.length)} onChange={setLiveResultPage} label="Full-time result pages" /></section></div></Dialog>

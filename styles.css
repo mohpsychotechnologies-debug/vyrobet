@@ -275,6 +275,102 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .game-markets-modal { width: min(960px, calc(100% - 32px)); max-height: min(90vh, 900px); padding: 0; border: 1px solid #5a4071; border-radius: 14px; background: radial-gradient(ellipse at 50% 0%, #251739, #171220 50%); color: var(--text); box-shadow: 0 24px 80px #000b; overflow-y: auto; }
 .game-markets-modal::backdrop { background: rgba(5, 3, 10, .8); backdrop-filter: blur(4px); }
 .game-markets-modal__panel { padding: 20px; }
+
+/* Game markets page (replaces fixtures list) */
+.game-markets-page { width: 100%; }
+.game-markets-page__container { padding: 20px; border: 1px solid #392a4b; border-radius: 12px; background: linear-gradient(135deg, rgba(31, 22, 48, 0.4), rgba(23, 18, 32, 0.6)); }
+.game-markets-page__header { margin-bottom: 24px; padding-bottom: 20px; border-bottom: 1px solid #392749; }
+.game-markets-page__back { min-height: 38px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border: 1px solid #4b385d; border-radius: 8px; background: #23172f; color: #d7cadf; font-size: 12px; font-weight: 600; cursor: pointer; margin-bottom: 16px; transition: all .2s; }
+.game-markets-page__back:hover { border-color: var(--green); background: #2b1b3d; color: white; }
+.game-markets-page__header .eyebrow { margin-bottom: 6px; }
+.game-markets-page__header h2 { margin: 8px 0 14px; font: 600 26px var(--display); letter-spacing: -.02em; }
+.game-markets-page__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: #b3a8be; font-size: 12px; line-height: 1.5; }
+.game-markets-page__meta-item { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 6px; background: rgba(45, 31, 66, 0.4); }
+.game-markets-page__meta-item + .game-markets-page__meta-item::before { display: none; }
+.game-markets-page__status { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border: 1px solid #634180; border-radius: 999px; background: #281737; color: #e2c3f6; font-size: 11px; font-weight: 700; line-height: 1.4; }
+.game-markets-page__status::before { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); content: ''; }
+.game-markets-page__status--live { border-color: #884057; background: #3b1b2a; color: #ff9aaf; }
+.game-markets-page__status--live::before { background: var(--danger); box-shadow: 0 0 8px #ff475780; animation: pulse-dot 2s ease-in-out infinite; }
+.game-markets-page__status--finished { border-color: #453b50; background: #211b29; color: #b7aaba; }
+.game-markets-page__status--finished::before { background: #93879f; }
+.game-markets-page__status--upcoming { border-color: #3d4d6f; background: #1a2438; color: #9db9e8; }
+.game-markets-page__status--upcoming::before { background: var(--blue); }
+.game-markets-page__content { margin-top: 24px; }
+.game-markets-page__content .market-list { gap: 10px; }
+.game-markets-page .more-markets__list { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+
+/* Mobile scrolling for game markets page */
+@media (max-width: 430px) {
+  body.mobile-sports-scroll .game-markets-page, body.mobile-live-scroll .game-markets-page {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+  .game-markets-page__container {
+    padding: 16px;
+    border-radius: 10px;
+    margin-bottom: 12px;
+  }
+  .game-markets-page__back {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 11px;
+    margin-bottom: 14px;
+  }
+  .game-markets-page__header {
+    margin-bottom: 18px;
+    padding-bottom: 16px;
+  }
+  .game-markets-page__header .eyebrow {
+    font-size: 8px;
+    margin-bottom: 4px;
+  }
+  .game-markets-page__header h2 {
+    font-size: 20px;
+    margin: 6px 0 12px;
+    line-height: 1.2;
+  }
+  .game-markets-page__meta {
+    gap: 6px 8px;
+    font-size: 10px;
+  }
+  .game-markets-page__meta-item {
+    padding: 5px 10px;
+    font-size: 10px;
+  }
+  .game-markets-page__status {
+    padding: 5px 10px;
+    font-size: 10px;
+  }
+  .game-markets-page__status::before {
+    width: 6px;
+    height: 6px;
+  }
+  .game-markets-page__content {
+    margin-top: 18px;
+  }
+  .game-markets-page__content .market-list {
+    gap: 8px;
+  }
+  .game-markets-page .more-markets__list {
+    grid-template-columns: 1fr;
+  }
+  .game-markets-page .additional-markets-browser__tab {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 11px;
+  }
+  .game-markets-page .additional-market-card {
+    border-radius: 8px;
+  }
+  .game-markets-page .market-outcomes {
+    gap: 6px;
+  }
+}
+
 .game-markets-modal__header { position: sticky; top: -20px; z-index: 1; display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin: -20px -20px 14px; padding: 20px; border-bottom: 1px solid #392749; background: #171220f5; }
 .game-markets-modal__header h2 { margin: 4px 0; font: 600 21px var(--display); }
 .game-markets-modal__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; margin-top: 9px; color: #a99eb5; font-size: 10px; line-height: 1.5; }
