@@ -2147,7 +2147,7 @@ function App() {
   }, [page, account.userId]);
 
   useEffect(() => {
-    if (page !== 'refer-and-earn') return;
+    if (page !== 'account' || accountTab !== 'referrals') return;
     let active = true;
     setReferralLoading(true);
     setReferralError('');
@@ -2165,7 +2165,7 @@ function App() {
         if (active) setReferralLoading(false);
       });
     return () => { active = false; };
-  }, [page, account.userId]);
+  }, [page, accountTab, account.userId]);
 
   const installApp = async () => {
     if (!installPrompt) { setInstallStatus('Use your browser’s install option to add Vyrobet to your home screen.'); return; }
@@ -2212,7 +2212,7 @@ function App() {
       <a className="brand" href="#" aria-label="Vyrobet home" onClick={(event) => { event.preventDefault(); openPage('sports'); }}><img className="brand__logo" src="/vyrobet-logo.png" alt="" /></a>
       <nav className={`main-nav${navOpen ? ' is-open' : ''}`} aria-label="Main navigation">
         <button className="main-nav__close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}>×</button>
-        {[['sports', 'Sports'], ['live', <>Live <span className="nav-live-count" aria-label={`${liveCount} live games`}>{liveCount}</span></>], ['casino', 'Casino'], ['vyro-league', 'Vyro League'], ['jackpots', 'Jackpots'], ['leaderboard', 'Leaderboard'], ['refer-and-earn', 'Refer & Earn'], ['promotions', 'Promotions']].map(([key, label]) => <button key={key} className={`nav-link${page === key || (key === 'sports' && page === 'live') ? ' is-active' : ''}${key === 'promotions' ? ' nav-link--quiet' : ''}`} type="button" onClick={() => openPage(key)}>{label}</button>)}
+        {[['sports', 'Sports'], ['live', <>Live <span className="nav-live-count" aria-label={`${liveCount} live games`}>{liveCount}</span></>], ['casino', 'Casino'], ['vyro-league', 'Vyro League'], ['jackpots', 'Jackpots'], ['leaderboard', 'Leaderboard'], ['promotions', 'Promotions']].map(([key, label]) => <button key={key} className={`nav-link${page === key || (key === 'sports' && page === 'live') ? ' is-active' : ''}${key === 'promotions' ? ' nav-link--quiet' : ''}`} type="button" onClick={() => openPage(key)}>{label}</button>)}
         {account.signedIn && <button className="nav-link" type="button" onClick={() => openPage('account')}>My account</button>}
         {!account.signedIn && <><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('join')}>Join now</button></>}
       </nav>
@@ -2401,64 +2401,6 @@ function App() {
           </div>
         </>
       )}
-    </section>}
-
-    {page === 'refer-and-earn' && <section className="referral-section" aria-labelledby="referral-title">
-      <div className="leaderboard-heading">
-        <div>
-          <p className="eyebrow eyebrow--small">INVITE FRIENDS</p>
-          <h2 id="referral-title">Refer &amp; Earn</h2>
-          <p className="leaderboard-subtitle">Earn KSh 10 for each friend who registers and verifies their email.</p>
-        </div>
-      </div>
-      <div className="referral-rewards">
-        <article><span>Successful referral</span><strong>KSh 10</strong><small>Credited to your cash balance after email verification.</small></article>
-        <article><span>Weekly prize pool</span><strong>KSh 1,500</strong><small>Top three referrers win KSh 750, KSh 450, and KSh 300.</small></article>
-      </div>
-      {account.signedIn ? (
-        <div className="referral-share-card">
-          <div>
-            <p className="eyebrow eyebrow--small">YOUR INVITE LINK</p>
-            <h3>Share your link with friends</h3>
-            <p>They need to create an account and confirm their email for your KSh 10 reward to count.</p>
-          </div>
-          {account.referralCode ? <>
-            <div className="referral-link-row">
-              <input aria-label="Your referral link" readOnly value={`${window.location.origin}/?ref=${encodeURIComponent(account.referralCode)}`} onFocus={(event) => event.target.select()} />
-              <button className="button button--primary" type="button" onClick={copyReferralLink}>Copy link</button>
-            </div>
-            <p className="referral-copy-status" role="status" aria-live="polite">{referralCopyStatus}</p>
-          </> : <p className="referral-error" role="status">Your invite link is not available. Refresh your account or contact support.</p>}
-          <div className="referral-stats">
-            <div><strong>{referralCounts.verified}</strong><span>Verified referrals</span></div>
-            <div><strong>{referralCounts.pending}</strong><span>Awaiting email verification</span></div>
-          </div>
-        </div>
-      ) : (
-        <div className="referral-share-card referral-signin-card">
-          <h3>Sign in to get your personal invite link</h3>
-          <button className="button button--primary" type="button" onClick={() => setAuthModal('signin')}>Sign in</button>
-          <button className="button button--outline" type="button" onClick={() => setAuthModal('join')}>Create account</button>
-        </div>
-      )}
-      <div className="referral-leaderboard">
-        <div className="referral-leaderboard__heading">
-          <div><p className="eyebrow eyebrow--small">WEEKLY RANKINGS</p><h3>Top referrers this week</h3></div>
-          <span>Top 3 share KSh 1,500</span>
-        </div>
-        {referralLoading ? <p className="referral-empty" role="status">Loading referral leaderboard…</p>
-          : referralError ? <p className="referral-error" role="alert">{referralError}</p>
-            : referralEntries.length ? <div className="referral-table">
-              <div className="referral-table__header"><span>Rank</span><span>Referrer</span><span>Verified</span><span>Prize</span></div>
-              {referralEntries.map((entry) => <div className={`referral-table__row${entry.user_id === account.userId ? ' is-current-user' : ''}`} key={entry.user_id}>
-                <strong>{entry.rank <= 3 ? ['🥇', '🥈', '🥉'][entry.rank - 1] : `#${entry.rank}`}</strong>
-                <span>{entry.display_name}{entry.user_id === account.userId && <b>You</b>}</span>
-                <span>{entry.verified_referrals}</span>
-                <strong>{Number(entry.prize_amount) ? kes(entry.prize_amount) : '—'}</strong>
-              </div>)}
-            </div> : <p className="referral-empty">No verified referrals yet this week. Share your link to get on the leaderboard.</p>}
-        <p className="referral-note">The leaderboard runs Monday to Sunday. Referred accounts count after email verification. Weekly prizes are credited after the week closes.</p>
-      </div>
     </section>}
 
     {page === 'app' && <section className="app-install-section"><div className="app-install-card"><p className="eyebrow eyebrow--small">VYROBET APP</p><h2>Take Vyrobet with you</h2><p className="app-install-card__intro">Install Vyrobet on your phone for quick access from your home screen.</p>{installPrompt && <button className="button button--primary app-install-button" type="button" onClick={installApp} disabled={appInstallDisabled}>Install Vyrobet</button>}<p className="app-install-status" role="status" aria-live="polite">{installStatus}</p><div className="app-install-steps"><article><strong>Android</strong><p>In Chrome, open the browser menu and choose Install app or Add to Home screen.</p></article><article><strong>iPhone or iPad</strong><p>In Safari, tap Share, then choose Add to Home Screen.</p></article></div><p className="app-install-card__note">Vyrobet is a web app and requires an internet connection. No separate APK download is available.</p></div></section>}
@@ -2790,7 +2732,7 @@ function App() {
       })()}
     </section>}
 
-    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} />}
+    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} referralEntries={referralEntries} referralCounts={referralCounts} referralLoading={referralLoading} referralError={referralError} referralCopyStatus={referralCopyStatus} copyReferralLink={copyReferralLink} />}
 
     {page === 'faq' && <section className="info-page">
       <div className="info-page__hero">
@@ -3311,7 +3253,7 @@ function providerDayOf(value) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
-function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage }) {
+function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage, referralEntries, referralCounts, referralLoading, referralError, referralCopyStatus, copyReferralLink }) {
   const transactions = getPlayerTransactionHistory(rawTransactions);
   const [legStatuses, setLegStatuses] = useState({});
   const [refreshWarning, setRefreshWarning] = useState('');
@@ -3441,7 +3383,7 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
   
   const visibleTransactions = transactions.slice((transactionPage - 1) * PAGE_SIZE, transactionPage * PAGE_SIZE);
   const visibleBets = filteredBets.slice((accountPage - 1) * PAGE_SIZE, accountPage * PAGE_SIZE);
-  const tabs = [['overview','Overview'],['statistics','Statistics'],['deposit','Deposit'],['withdraw','Withdraw'],['transactions','Transactions'],['bets','Bet history'],['profile','Profile']];
+  const tabs = [['overview','Overview'],['statistics','Statistics'],['deposit','Deposit'],['withdraw','Withdraw'],['transactions','Transactions'],['bets','Bet history'],['profile','Profile'],['referrals','Refer & Win']];
   
   return <section className="account-section" aria-labelledby="account-title">
     <div className="account-heading">
@@ -3465,7 +3407,63 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
       return <FragmentRow key={bet.id}><tr><td data-label="Date">{bet.date}</td><td data-label="Market">{bet.market}</td><td data-label="Selections">{selections.length} selection{selections.length === 1 ? '' : 's'} <button className="bet-history-expand" type="button" aria-expanded={expanded} onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}>{expanded ? 'Hide' : 'View'}</button></td><td data-label="Stake">{kes(bet.stake)}{bet.bonus_stake > 0 && <small className="bet-history-bonus-tag">Bonus-funded</small>}</td><td data-label="Status"><span className={`bet-history-status ${bet.status === 'Won' ? 'is-won' : bet.status === 'Lost' ? 'is-lost' : bet.status === 'Cancelled' ? 'is-cancelled' : 'is-pending'}`}>{bet.status || 'Unknown'}</span></td><td data-label="Action">{bet.status === 'Pending' ? <button className="bet-history-delete" type="button" disabled={fixtureStarted} title={fixtureStarted ? 'At least one fixture has started; this bet cannot be deleted.' : undefined} onClick={() => deletePendingBet(bet)}>{fixtureStarted ? 'Locked' : 'Delete'}</button> : '—'}</td></tr>{expanded && <tr className="bet-history-details-row"><td className="bet-history-details-cell" colSpan="6"><div className="bet-history-summary"><div className="bet-history-summary__item"><span>Total odds</span><strong>{selections.reduce((total, item) => total * (Number(item.odds) || 1), 1).toFixed(2)}</strong></div><div className="bet-history-summary__item"><span>Total stake</span><strong>{kes(bet.stake)}</strong></div></div><div className="bet-history-selections">{selections.map((selection,index) => <div className="bet-history-selection" key={index}>{selection.home_team && <strong className="bet-history-selection__fixture">{selection.home_team} vs {selection.away_team}</strong>}{selection.market && <span className="bet-history-selection__market">{selection.market}</span>}<span className="bet-history-selection__pick">{selection.selection || selection.outcome_key || 'Selection unavailable'}{Number(selection.odds) > 0 ? ` @ ${Number(selection.odds).toFixed(2)}` : ''}</span><div className="bet-history-selection__meta"><span className="bet-history-selection__time">Kickoff · {formatStartTime(selection.start_time)}</span><span className="bet-history-selection__status">{legStatuses[`${bet.id}:${index}`] || (bet.status === 'Pending' ? 'Checking live/full-time result…' : `${bet.status} · ${bet.result || 'Result unavailable'}`)}</span></div></div>)}</div>{refreshWarning && <p className="bet-history-refresh-warning" role="status">{refreshWarning}</p>}</td></tr>}</FragmentRow>;
     }) : <tr><td colSpan="6">{normalBets.length ? `No ${betFilter.toLowerCase()} bets.` : 'No bets yet.'}</td></tr>}</tbody></table></div><Pagination page={accountPage} count={filteredBets.length} onChange={setAccountPage} label="Bet history pages" /></div></div>}
     {accountTab === 'profile' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">PROFILE</p><h3>Account details</h3><form className="account-form" onSubmit={saveProfile}><label htmlFor="profile-name">Full name</label><input id="profile-name" name="name" type="text" defaultValue={account.name || ''} required /><label htmlFor="profile-email">Email address</label><input id="profile-email" name="email" type="email" defaultValue={account.email || ''} required /><label htmlFor="profile-phone">Registered mobile number</label><input id="profile-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={account.phone || ''} placeholder="0712 345 678" required /><button className="button button--primary" type="submit">Save profile</button></form></div></div>}
+    {accountTab === 'referrals' && <ReferralPanel account={account} entries={referralEntries} counts={referralCounts} loading={referralLoading} error={referralError} copyStatus={referralCopyStatus} onCopy={copyReferralLink} />}
   </section>;
+}
+
+function ReferralPanel({ account, entries, counts, loading, error, copyStatus, onCopy }) {
+  return <div className="account-panel">
+    <section className="referral-section referral-section--account" aria-labelledby="referral-title">
+      <div className="leaderboard-heading">
+        <div>
+          <p className="eyebrow eyebrow--small">INVITE FRIENDS</p>
+          <h2 id="referral-title">Refer &amp; Win</h2>
+          <p className="leaderboard-subtitle">Earn KSh 10 for each friend who registers and verifies their email.</p>
+        </div>
+      </div>
+      <div className="referral-rewards">
+        <article><span>Successful referral</span><strong>KSh 10</strong><small>Credited to your cash balance after email verification.</small></article>
+        <article><span>Weekly prize pool</span><strong>KSh 1,500</strong><small>Top three referrers win KSh 750, KSh 450, and KSh 300.</small></article>
+      </div>
+      <div className="referral-share-card">
+        <div>
+          <p className="eyebrow eyebrow--small">YOUR INVITE LINK</p>
+          <h3>Share your link with friends</h3>
+          <p>They need to create an account and confirm their email for your KSh 10 reward to count.</p>
+        </div>
+        {account.referralCode ? <>
+          <p className="referral-code-label">Your referral code: <strong>{account.referralCode}</strong></p>
+          <div className="referral-link-row">
+            <input aria-label="Your referral link" readOnly value={`${window.location.origin}/?ref=${encodeURIComponent(account.referralCode)}`} onFocus={(event) => event.target.select()} />
+            <button className="button button--primary" type="button" onClick={onCopy}>Copy link</button>
+          </div>
+          <p className="referral-copy-status" role="status" aria-live="polite">{copyStatus}</p>
+        </> : <p className="referral-error" role="status">Your invite link is not available. Refresh your account or contact support.</p>}
+        <div className="referral-stats">
+          <div><strong>{counts.verified}</strong><span>Verified referrals</span></div>
+          <div><strong>{counts.pending}</strong><span>Awaiting email verification</span></div>
+        </div>
+      </div>
+      <div className="referral-leaderboard">
+        <div className="referral-leaderboard__heading">
+          <div><p className="eyebrow eyebrow--small">WEEKLY RANKINGS</p><h3>Top referrers this week</h3></div>
+          <span>Top 3 share KSh 1,500</span>
+        </div>
+        {loading ? <p className="referral-empty" role="status">Loading referral leaderboard…</p>
+          : error ? <p className="referral-error" role="alert">{error}</p>
+            : entries.length ? <div className="referral-table">
+              <div className="referral-table__header"><span>Rank</span><span>Referrer</span><span>Verified</span><span>Prize</span></div>
+              {entries.map((entry) => <div className={`referral-table__row${entry.user_id === account.userId ? ' is-current-user' : ''}`} key={entry.user_id}>
+                <strong>{entry.rank <= 3 ? ['🥇', '🥈', '🥉'][entry.rank - 1] : `#${entry.rank}`}</strong>
+                <span>{entry.display_name}{entry.user_id === account.userId && <b>You</b>}</span>
+                <span>{entry.verified_referrals}</span>
+                <strong>{Number(entry.prize_amount) ? kes(entry.prize_amount) : '—'}</strong>
+              </div>)}
+            </div> : <p className="referral-empty">No verified referrals yet this week. Share your link to get on the leaderboard.</p>}
+        <p className="referral-note">The leaderboard runs Monday to Sunday. Referred accounts count after email verification. Weekly prizes are credited after the week closes.</p>
+      </div>
+    </section>
+  </div>;
 }
 
 function FragmentRow({ children }) {
