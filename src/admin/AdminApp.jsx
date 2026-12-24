@@ -651,19 +651,25 @@ export default function AdminApp() {
   };
 
   const settleBet = async (betId, status) => {
-    if (!supabase || !adminReady || !adminUser) return;
+    if (!supabase || !adminReady || !adminUser) {
+      console.log('Settlement blocked:', { supabase: !!supabase, adminReady, adminUser: !!adminUser });
+      return;
+    }
     if (!window.confirm(`Mark this bet as ${status}?`)) return;
 
+    console.log('Settling bet:', { betId, status });
     try {
-      const { error } = await supabase.rpc('admin_settle_bet', {
+      const { data, error } = await supabase.rpc('admin_settle_bet', {
         p_bet_id: betId,
         p_status: status,
       });
+      console.log('Settlement result:', { data, error });
       if (error) throw error;
       notify(`Bet marked as ${status}.`);
       await loadRecords();
     } catch (error) {
       console.error('Unable to settle bet:', error);
+      console.error('Error details:', JSON.stringify(error, null, 2));
       notify(error.message || 'Unable to settle the bet.');
     }
   };

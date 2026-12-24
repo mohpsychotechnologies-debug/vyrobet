@@ -1,6 +1,6 @@
 -- Admin function to manually settle bets
 CREATE OR REPLACE FUNCTION admin_settle_bet(
-  p_bet_id UUID,
+  p_bet_id BIGINT,
   p_status TEXT
 )
 RETURNS VOID
