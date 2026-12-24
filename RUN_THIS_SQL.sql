@@ -91,13 +91,13 @@ BEGIN
       WHERE user_id = v_bet.user_id;
 
       -- Record transaction
-      INSERT INTO transactions (user_id, type, amount, status, description)
+      INSERT INTO transactions (user_id, type, amount, status, method)
       VALUES (
         v_bet.user_id,
         'Winnings',
         v_payout,
         'Completed',
-        'Bet win payout (manual settlement) - Bet #' || v_bet.id || ' @ ' || v_total_odds
+        'Bet Settlement'
       );
     END IF;
 
