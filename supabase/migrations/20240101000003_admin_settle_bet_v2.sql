@@ -41,9 +41,7 @@ BEGIN
 
   -- Update bet status
   UPDATE bets
-  SET 
-    status = p_status,
-    updated_at = NOW()
+  SET status = p_status
   WHERE id = p_bet_id;
 
   -- Initialize result
@@ -72,9 +70,7 @@ BEGIN
     -- Credit cash balance
     IF v_payout > 0 THEN
       UPDATE wallets
-      SET 
-        balance = balance + v_payout,
-        updated_at = NOW()
+      SET balance = balance + v_payout
       WHERE user_id = v_bet.user_id;
 
       -- Record transaction
@@ -91,9 +87,7 @@ BEGIN
     -- Return bonus stake to bonus balance if applicable
     IF v_bonus_payout > 0 THEN
       UPDATE wallets
-      SET 
-        bonus_balance = bonus_balance + v_bonus_payout,
-        updated_at = NOW()
+      SET bonus_balance = bonus_balance + v_bonus_payout
       WHERE user_id = v_bet.user_id;
     END IF;
 
