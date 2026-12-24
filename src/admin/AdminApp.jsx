@@ -22,6 +22,7 @@ const NAV_ITEMS = [
   ['promotions', '◇', 'Promotions'], ['settings', '⚙', 'Settings'],
 ];
 const BET_CATEGORIES = ['All', 'Sportsbook', 'Virtuals', 'SRL', 'Jackpots'];
+let legacyCasinoCredentialsFound = false;
 const initialState = {
   visibleSports: DEFAULT_SPORTS.map(([key]) => key),
   daily: { prize: '100000', bonus: '10', stake: '20', time: '', games: [] },
@@ -31,7 +32,6 @@ const initialState = {
     { published: true, title: 'Casino launch zone', description: 'Preview the space reserved for games from a future casino provider API.', button: 'Explore more' },
   ],
   settings: { demo: true, liveRefresh: true, persistence: true },
-  casino: { provider: '', endpoint: '', key: '', environment: 'Sandbox' },
   vyroLeague: {
     name: 'Vyro League', source: 'Admin custom feed', status: 'Draft',
     matchMode: '50-second-virtual', rotationMode: 'auto', gamesByLeague: {},
@@ -39,13 +39,15 @@ const initialState = {
 };
 
 function normalizeState(saved = {}) {
-  const savedLeague = saved.vyroLeague || {};
+  const safeSaved = { ...saved };
+  delete safeSaved.casino;
+  const savedLeague = safeSaved.vyroLeague || {};
   return {
     ...initialState,
-    ...saved,
-    visibleSports: Array.isArray(saved.visibleSports) ? saved.visibleSports : initialState.visibleSports,
-    daily: { ...initialState.daily, ...(saved.daily || {}), games: Array.isArray(saved.daily?.games) ? saved.daily.games : [] },
-    weekly: { ...initialState.weekly, ...(saved.weekly || {}), games: Array.isArray(saved.weekly?.games) ? saved.weekly.games : [] },
+    ...safeSaved,
+    visibleSports: Array.isArray(safeSaved.visibleSports) ? safeSaved.visibleSports : initialState.visibleSports,
+    daily: { ...initialState.daily, ...(safeSaved.daily || {}), games: Array.isArray(safeSaved.daily?.games) ? safeSaved.daily.games : [] },
+    weekly: { ...initialState.weekly, ...(safeSaved.weekly || {}), games: Array.isArray(safeSaved.weekly?.games) ? safeSaved.weekly.games : [] },
     vyroLeague: {
       ...initialState.vyroLeague,
       ...savedLeague,
@@ -56,7 +58,18 @@ function normalizeState(saved = {}) {
 }
 
 function readStoredState() {
-  try { return normalizeState(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); }
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    if (saved.casino) {
+      legacyCasinoCredentialsFound = Boolean(saved.casino.key);
+      const safeSaved = { ...saved };
+      delete safeSaved.casino;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(safeSaved)); }
+      catch (error) { console.error('Unable to clear legacy browser-stored casino settings:', error); }
+      return normalizeState(safeSaved);
+    }
+    return normalizeState(saved);
+  }
   catch { return normalizeState(); }
 }
 
@@ -194,7 +207,10 @@ export default function AdminApp() {
   const [saveBusy, setSaveBusy] = useState(false);
   const [promotions, setPromotions] = useState(() => state.promotions || initialState.promotions);
   const [settings, setSettings] = useState(() => state.settings || initialState.settings);
-  const [casino, setCasino] = useState(() => state.casino || initialState.casino);
+  const [casinoIntegrationStatus, setCasinoIntegrationStatus] = useState(null);
+  const [casinoStatusLoading, setCasinoStatusLoading] = useState(false);
+  const [casinoStatusError, setCasinoStatusError] = useState('');
+  const [legacyCasinoSettingsFound] = useState(legacyCasinoCredentialsFound);
   const authDialog = useRef(null);
   const authAttempt = useRef(null);
   const editVersion = useRef(0);
@@ -299,6 +315,28 @@ export default function AdminApp() {
     }
   }, [supabase, adminReady, notify]);
 
+  const loadCasinoIntegrationStatus = useCallback(async () => {
+    if (!supabase || !adminReady) return;
+    setCasinoStatusLoading(true);
+    setCasinoStatusError('');
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      const accessToken = data.session?.access_token;
+      if (!accessToken) throw new Error('Your admin session expired. Sign in again.');
+      const response = await fetch('/api/admin/casino/status', {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Unable to load casino integration status.');
+      setCasinoIntegrationStatus(payload);
+    } catch (error) {
+      console.error('Unable to load PushVault integration status:', error);
+      setCasinoStatusError(error.message || 'Unable to load casino integration status.');
+    } finally { setCasinoStatusLoading(false); }
+  }, [supabase, adminReady]);
+
   const verifyAdmin = useCallback(async (user) => {
     const { data, error } = await supabase.from('account_profiles').select('is_admin').eq('user_id', user.id).maybeSingle();
     if (error) throw error;
@@ -357,6 +395,10 @@ export default function AdminApp() {
     loadSupabaseSettings();
     loadRecords();
   }, [adminReady, loadSupabaseSettings, loadRecords]);
+
+  useEffect(() => {
+    if (section === 'casino' && adminReady) loadCasinoIntegrationStatus();
+  }, [section, adminReady, loadCasinoIntegrationStatus]);
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
@@ -1023,21 +1065,36 @@ export default function AdminApp() {
       </section>}
 
       {section === 'casino' && <section className="admin-section">
-        <SectionHeading eyebrow="PROVIDER INTEGRATION" title="Casino" detail="Configure the provider connection used for casino games." />
-        <article className="admin-card"><CardHeading eyebrow="CASINO PROVIDER" title="Provider settings" />
-          <div className="admin-form">
-            <label htmlFor="casino-provider">Provider name</label><input id="casino-provider" value={casino.provider} onChange={(e) => setCasino((current) => ({ ...current, provider: e.target.value }))} />
-            <label htmlFor="casino-endpoint">API endpoint</label><input id="casino-endpoint" value={casino.endpoint} onChange={(e) => setCasino((current) => ({ ...current, endpoint: e.target.value }))} />
-            <label htmlFor="casino-key">API key</label><input id="casino-key" type="password" autoComplete="new-password" value={casino.key} onChange={(e) => setCasino((current) => ({ ...current, key: e.target.value }))} />
-            <label htmlFor="casino-environment">Environment</label><select id="casino-environment" value={casino.environment} onChange={(e) => setCasino((current) => ({ ...current, environment: e.target.value }))}><option>Sandbox</option><option>Production</option></select>
-            <button className="admin-button admin-button--primary" type="button" disabled={saveBusy} onClick={() => {
-              const next = { ...stateRef.current, casino };
-              setState(next);
-              persist(next);
-              saveSection('Casino settings saved.', next);
-            }}>Save casino settings</button>
-          </div>
-        </article>
+        <SectionHeading eyebrow="PUSHVAULT INTEGRATION" title="Casino" detail="Server-side provider readiness and wallet callback configuration.">
+          <button className="admin-button admin-button--quiet" type="button" disabled={casinoStatusLoading} onClick={loadCasinoIntegrationStatus}>{casinoStatusLoading ? 'Checking…' : 'Refresh status'}</button>
+        </SectionHeading>
+        {legacyCasinoSettingsFound && <p className="admin-error" role="status">The old browser-only casino settings were removed. If you entered a real API key there, rotate it and configure the replacement as a server deployment secret.</p>}
+        {casinoStatusError && <p className="admin-error" role="alert">{casinoStatusError}</p>}
+        <div className="admin-grid admin-grid--two">
+          <article className="admin-card">
+            <CardHeading eyebrow="CONNECTION STATUS" title={casinoIntegrationStatus?.provider || 'PushVault'} />
+            <dl className="admin-detail-list">
+              <div><dt>Catalogue credentials</dt><dd><span className={`admin-pill${casinoIntegrationStatus?.catalogueReady ? '' : ' admin-pill--muted'}`}>{casinoIntegrationStatus?.catalogueReady ? 'Configured' : 'Missing'}</span></dd></div>
+              <div><dt>Launch and wallet callbacks</dt><dd><span className={`admin-pill${casinoIntegrationStatus?.launchReady && casinoIntegrationStatus?.walletCallbacksReady ? '' : ' admin-pill--muted'}`}>{casinoIntegrationStatus?.launchReady && casinoIntegrationStatus?.walletCallbacksReady ? 'Configured' : 'Incomplete'}</span></dd></div>
+              <div><dt>Real-money launches</dt><dd><span className={`admin-pill${casinoIntegrationStatus?.realMoneyEnabled ? '' : ' admin-pill--muted'}`}>{casinoIntegrationStatus?.realMoneyEnabled ? 'Enabled' : 'Disabled'}</span></dd></div>
+            </dl>
+            {!casinoIntegrationStatus && casinoStatusLoading && <p className="admin-status" role="status">Checking server-side PushVault configuration…</p>}
+          </article>
+          <article className="admin-card">
+            <CardHeading eyebrow="SECURE SERVER SETUP" title="Credentials and callbacks" />
+            <p className="admin-integration-copy">Set these in the hosting provider’s server environment; never enter API secrets in this dashboard or browser storage.</p>
+            <div className="admin-list">
+              <p><span>KEY</span><strong>PUSHVAULT_API_KEY + PUSHVAULT_API_SECRET</strong><small>Catalogue and signed launch requests</small></p>
+              <p><span>CODE</span><strong>PUSHVAULT_PARTNER_CODE</strong><small>Partner identity and callback verification</small></p>
+              <p><span>WALLET</span><strong>SUPABASE_SERVICE_ROLE_KEY</strong><small>Secure wallet and one-time launch-token operations</small></p>
+              <p><span>LIVE</span><strong>PUSHVAULT_REAL_MONEY_ENABLED=true</strong><small>Enable only after sandbox checks and provider certification</small></p>
+            </div>
+            <dl className="admin-detail-list">
+              <div><dt>Wallet callback base URL</dt><dd><code>{window.location.origin}{casinoIntegrationStatus?.walletBasePath || '/api/aviator'}</code></dd></div>
+              <div><dt>Callback paths</dt><dd><code>/validate · /balance · /debit · /credit</code></dd></div>
+            </dl>
+          </article>
+        </div>
       </section>}
 
       {section === 'promotions' && <section className="admin-section">

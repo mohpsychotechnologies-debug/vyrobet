@@ -1,1 +1,15 @@
+/admin /admin.html 200
 /api/* https://vyrobet.onrender.com/api/:splat 200
+/sports /index.html 200
+/live /index.html 200
+/casino /index.html 200
+/vyro-league /index.html 200
+/jackpots /index.html 200
+/leaderboard /index.html 200
+/promotions /index.html 200
+/app /index.html 200
+/account /index.html 200
+/faq /index.html 200
+/help /index.html 200
+/about /index.html 200
+/terms-and-conditions /index.html 200

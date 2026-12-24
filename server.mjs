@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateRegistrationBonusProviderLegs } from './src/shared/registration-bonus-provider.js';
@@ -11,6 +11,9 @@ const apiUrl = new URL('https://api.pushvault.shop/api/v1/sports/odibets/sport')
 const liveApiUrl = new URL('https://api.pushvault.shop/api/v1/sports/odibets/live');
 const casinoGamesApiUrl = new URL('https://app.pushvault.shop/api/v1/catalog/games');
 const legacyCasinoGamesApiUrl = new URL('https://api.pushvault.shop/api/v1/admin/site-games?section=chicken-games&page=1&limit=60&partnerCode=SQUIM');
+const pushvaultLaunchApiUrl = new URL('https://app.pushvault.shop/api/v1/launch/token');
+const pushvaultPartnerCode = process.env.PUSHVAULT_PARTNER_CODE?.trim() || '';
+const pushvaultRealMoneyEnabled = process.env.PUSHVAULT_REAL_MONEY_ENABLED?.trim().toLowerCase() === 'true';
 const liveSportIds = {
   soccer: '1',
   basketball: '2',
@@ -50,6 +53,21 @@ const staticFiles = new Map([
   ['/admin', ['dist/admin.html', 'text/html; charset=utf-8']],
   ['/admin.html', ['dist/admin.html', 'text/html; charset=utf-8']],
   ['/supabase-config.js', ['dist/supabase-config.js', 'text/javascript; charset=utf-8']],
+  ['/robots.txt', ['dist/robots.txt', 'text/plain; charset=utf-8']],
+  ['/sitemap.xml', ['dist/sitemap.xml', 'application/xml; charset=utf-8']],
+  ['/sports', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/live', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/casino', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/vyro-league', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/jackpots', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/leaderboard', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/promotions', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/app', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/account', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/faq', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/help', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/about', ['dist/index.html', 'text/html; charset=utf-8']],
+  ['/terms-and-conditions', ['dist/index.html', 'text/html; charset=utf-8']],
 ]);
 const assetContentTypes = new Map([
   ['.css', 'text/css; charset=utf-8'],
@@ -69,12 +87,13 @@ const FIXTURES_CACHE_TTL = 60 * 1000;
 const supabaseUrl = process.env.SUPABASE_URL?.trim() || 'https://iuhqaxncpiskqtjyfyuy.supabase.co';
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim() || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1aHFheG5jcGlza3F0anlmeXV5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NTM0NzksImV4cCI6MjExMzMyOTQ3OX0.UFdwQJFIkiagTg3SnPjXzISIoBi2d9Gr_1hZxXbfb8g';
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+const publicSiteUrl = (process.env.PUBLIC_SITE_URL?.trim() || 'https://vyrobet.co.ke').replace(/\/+$/, '');
 const safaricomShortcode = process.env.SAFARICOM_SHORTCODE?.trim()
   || process.env.MPESA_SHORTCODE?.trim()
   || '4123159';
 const safaricomCallbackUrl = process.env.SAFARICOM_CALLBACK_URL?.trim()
   || process.env.MPESA_CALLBACK_URL?.trim()
-  || 'https://vyrobet.onrender.com/api/pay/callback/c2b';
+  || `${publicSiteUrl}/api/pay/callback/c2b`;
 const safaricomCallbackToken = process.env.SAFARICOM_CALLBACK_TOKEN?.trim() || '';
 const safaricomEnvironment = (process.env.SAFARICOM_ENVIRONMENT?.trim()
   || process.env.MPESA_ENVIRONMENT?.trim()
@@ -244,6 +263,26 @@ async function verifySupabaseUser(request) {
   return payload;
 }
 
+async function verifySupabaseAdmin(request) {
+  const user = await verifySupabaseUser(request);
+  const response = await fetch(`${supabaseUrl}/rest/v1/account_profiles?select=is_admin&user_id=eq.${encodeURIComponent(user.id)}&limit=1`, {
+    headers: {
+      apikey: supabaseServiceRoleKey,
+      Authorization: `Bearer ${supabaseServiceRoleKey}`,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  const profiles = await response.json();
+  if (!response.ok) throw new Error(profiles.message || 'Unable to verify admin access.');
+  if (profiles[0]?.is_admin !== true) {
+    const error = new Error('Admin access required.');
+    error.statusCode = 403;
+    throw error;
+  }
+  return user;
+}
+
 async function supabaseRpc(functionName, args, useServiceRole = true) {
   const apiKey = useServiceRole ? supabaseServiceRoleKey : supabaseAnonKey;
   if (!apiKey) throw new Error('Supabase service credentials are not configured.');
@@ -316,18 +355,23 @@ function getHttpsUrl(value) {
   }
 }
 
-async function handleCasinoGames(response) {
+function getPushVaultIframeUrl(value) {
+  const httpsUrl = getHttpsUrl(value);
+  if (!httpsUrl) return '';
+  const hostname = new URL(httpsUrl).hostname.toLowerCase();
+  return hostname === 'pushvault.shop' || hostname.endsWith('.pushvault.shop') ? httpsUrl : '';
+}
+
+async function loadCasinoGamesCatalog() {
   if (casinoGamesCache && Date.now() < casinoGamesCacheExpiresAt) {
-    sendJson(response, 200, casinoGamesCache);
-    return;
+    return casinoGamesCache;
   }
   const apiKey = process.env.PUSHVAULT_API_KEY?.trim() || '';
   const apiSecret = process.env.PUSHVAULT_API_SECRET?.trim() || '';
   if (Boolean(apiKey) !== Boolean(apiSecret)) {
-    sendJson(response, 503, {
-      error: 'Set both PUSHVAULT_API_KEY and PUSHVAULT_API_SECRET to use the PushVault catalog API.',
-    });
-    return;
+    const error = new Error('Set both PUSHVAULT_API_KEY and PUSHVAULT_API_SECRET to use the PushVault catalog API.');
+    error.statusCode = 503;
+    throw error;
   }
   const useCatalogApi = Boolean(apiKey && apiSecret);
   try {
@@ -363,6 +407,8 @@ async function handleCasinoGames(response) {
       const gameId = game.gameId ?? game.game_id ?? game.id;
       const title = game.title ?? game.name ?? game.gameName ?? game.game_name;
       if ((typeof gameId !== 'string' && typeof gameId !== 'number') || typeof title !== 'string') return [];
+      const providerGameId = game.providerGameId ?? game.provider_game_id ?? gameId;
+      const gameKey = game.gameKey ?? game.game_key ?? game.configGameKey ?? game.config_game_key;
       const categories = Array.isArray(game.categories)
         ? game.categories.filter((category) => typeof category === 'string').map((category) => category.toLowerCase())
         : [];
@@ -371,6 +417,10 @@ async function handleCasinoGames(response) {
       return [{
         id: String(game.id ?? gameId),
         gameId: String(gameId),
+        providerGameId: String(providerGameId),
+        gameKey: typeof gameKey === 'string' ? gameKey.trim().toUpperCase() : '',
+        iframeBaseUrl: getPushVaultIframeUrl(game.iframeBaseUrl ?? game.iframe_base_url),
+        demoSupported: game.demoSupported === true || game.demo_supported === true,
         title,
         provider: String(game.provider ?? game.providerName ?? game.provider_name ?? 'Unknown'),
         category: String(game.category ?? game.gameType ?? game.game_type ?? categories[0] ?? 'other').toLowerCase(),
@@ -398,10 +448,243 @@ async function handleCasinoGames(response) {
       },
     };
     casinoGamesCacheExpiresAt = Date.now() + 5 * 60 * 1000;
-    sendJson(response, 200, casinoGamesCache);
+    return casinoGamesCache;
   } catch (error) {
     console.error('Casino games catalogue request failed:', error);
-    sendJson(response, 502, { error: 'Unable to load the casino games catalogue.' });
+    if (error.statusCode) throw error;
+    const upstreamError = new Error('Unable to load the casino games catalogue.');
+    upstreamError.statusCode = 502;
+    throw upstreamError;
+  }
+}
+
+async function handleCasinoGames(response) {
+  try {
+    const catalog = await loadCasinoGamesCatalog();
+    const apiKey = process.env.PUSHVAULT_API_KEY?.trim() || '';
+    const apiSecret = process.env.PUSHVAULT_API_SECRET?.trim() || '';
+    sendJson(response, 200, {
+      ...catalog,
+      realMoneyLaunchEnabled: catalog.source === 'catalog'
+        && Boolean(apiKey && apiSecret && pushvaultPartnerCode && supabaseServiceRoleKey && pushvaultRealMoneyEnabled),
+    });
+  } catch (error) {
+    sendJson(response, error.statusCode || 502, { error: error.message || 'Unable to load the casino games catalogue.' });
+  }
+}
+
+async function handleCasinoLaunch(request, response) {
+  if (request.method !== 'POST') {
+    response.setHeader('Allow', 'POST');
+    sendJson(response, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  try {
+    const user = await verifySupabaseUser(request);
+    if (!pushvaultRealMoneyEnabled) {
+      const error = new Error('Real-money casino launches are disabled until PushVault certification is complete.');
+      error.statusCode = 503;
+      throw error;
+    }
+
+    const apiKey = process.env.PUSHVAULT_API_KEY?.trim() || '';
+    const apiSecret = process.env.PUSHVAULT_API_SECRET?.trim() || '';
+    if (!apiKey || !apiSecret || !pushvaultPartnerCode || !supabaseServiceRoleKey) {
+      const error = new Error('PushVault partner credentials and Supabase service credentials must be configured on the server.');
+      error.statusCode = 503;
+      throw error;
+    }
+
+    const body = await readJsonBody(request);
+    const gameKey = typeof body.gameKey === 'string' ? body.gameKey.trim().toUpperCase() : '';
+    if (!/^[A-Z0-9_-]{1,60}$/.test(gameKey)) {
+      const error = new Error('Choose a valid casino game.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const catalog = await loadCasinoGamesCatalog();
+    if (catalog.source !== 'catalog') {
+      const error = new Error('The authenticated PushVault game catalogue is not configured.');
+      error.statusCode = 503;
+      throw error;
+    }
+    const game = catalog.games.find((item) => item.gameKey === gameKey);
+    if (!game || !game.iframeBaseUrl) {
+      const error = new Error('This game is not available for secure launch.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const playerToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(playerToken).digest('hex');
+    await supabaseRpc('create_pushvault_launch_token', {
+      p_token_hash: tokenHash,
+      p_user_id: user.id,
+      p_expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    });
+
+    const upstreamResponse = await fetch(pushvaultLaunchApiUrl, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-Api-Key': apiKey,
+        'X-Api-Secret': apiSecret,
+      },
+      body: JSON.stringify({
+        token: playerToken,
+        partnerId: pushvaultPartnerCode,
+        gameKey,
+        currency: 'KES',
+        isDemo: false,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    let launchPayload = null;
+    try { launchPayload = await upstreamResponse.json(); }
+    catch { launchPayload = null; }
+    if (!upstreamResponse.ok || launchPayload?.success !== true || typeof launchPayload.token !== 'string' || !launchPayload.token) {
+      console.error('PushVault game launch rejected with HTTP status:', upstreamResponse.status);
+      const error = new Error('PushVault could not create a game session. Try again or contact support.');
+      error.statusCode = 502;
+      throw error;
+    }
+
+    const iframeUrl = new URL(game.iframeBaseUrl);
+    iframeUrl.searchParams.set('token', launchPayload.token);
+    if (game.providerGameId) iframeUrl.searchParams.set('gameId', game.providerGameId);
+    sendJson(response, 200, { iframeUrl: iframeUrl.href, gameKey, title: game.title });
+  } catch (error) {
+    if (error.statusCode >= 500) console.error('Unable to launch PushVault game:', error.message);
+    sendJson(response, error.statusCode || 500, { error: error.message || 'Unable to launch this casino game.' });
+  }
+}
+
+async function handleCasinoAdminStatus(request, response) {
+  if (request.method !== 'GET') {
+    response.setHeader('Allow', 'GET');
+    sendJson(response, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  try {
+    await verifySupabaseAdmin(request);
+    const apiKey = process.env.PUSHVAULT_API_KEY?.trim() || '';
+    const apiSecret = process.env.PUSHVAULT_API_SECRET?.trim() || '';
+    const walletReady = Boolean(apiKey && pushvaultPartnerCode && supabaseServiceRoleKey);
+    const launchReady = Boolean(apiKey && apiSecret && pushvaultPartnerCode && supabaseServiceRoleKey);
+    sendJson(response, 200, {
+      provider: 'PushVault',
+      catalogueReady: Boolean(apiKey && apiSecret),
+      launchReady,
+      walletCallbacksReady: walletReady,
+      realMoneyEnabled: launchReady && walletReady && pushvaultRealMoneyEnabled,
+      walletBasePath: '/api/aviator',
+    });
+  } catch (error) {
+    sendJson(response, error.statusCode || 500, { error: error.message || 'Unable to load casino integration status.' });
+  }
+}
+
+function isValidPushVaultWalletAuth(request) {
+  const expectedApiKey = process.env.PUSHVAULT_API_KEY?.trim() || '';
+  const expectedPartnerCode = pushvaultPartnerCode;
+  const receivedApiKey = String(request.headers['x-api-key'] || '');
+  const receivedPartnerCode = String(request.headers['x-partner-code'] || '');
+  if (!expectedApiKey || !expectedPartnerCode || !supabaseServiceRoleKey) return null;
+  const apiKeyMatches = Buffer.byteLength(receivedApiKey) === Buffer.byteLength(expectedApiKey)
+    && timingSafeEqual(Buffer.from(receivedApiKey), Buffer.from(expectedApiKey));
+  const partnerCodeMatches = Buffer.byteLength(receivedPartnerCode) === Buffer.byteLength(expectedPartnerCode)
+    && timingSafeEqual(Buffer.from(receivedPartnerCode), Buffer.from(expectedPartnerCode));
+  return apiKeyMatches && partnerCodeMatches;
+}
+
+async function handlePushVaultWallet(request, response, action) {
+  if (request.method !== 'POST') {
+    response.setHeader('Allow', 'POST');
+    sendJson(response, 405, { message: 'Method not allowed.' });
+    return;
+  }
+  const authenticated = isValidPushVaultWalletAuth(request);
+  if (authenticated === null) {
+    sendJson(response, 503, { message: 'PushVault wallet callbacks are not configured.' });
+    return;
+  }
+  if (!authenticated) {
+    sendJson(response, 401, { message: 'Invalid provider credentials.' });
+    return;
+  }
+
+  try {
+    const body = await readJsonBody(request);
+    if (action === 'validate') {
+      const token = typeof body.token === 'string' ? body.token.trim() : '';
+      if (!/^[0-9a-f]{64}$/.test(token)) {
+        sendJson(response, 401, { message: 'Invalid or expired player token.' });
+        return;
+      }
+      try {
+        const player = await supabaseRpc('consume_pushvault_launch_token', {
+          p_token_hash: createHash('sha256').update(token).digest('hex'),
+        });
+        sendJson(response, 200, player);
+      } catch (error) {
+        if (error.statusCode === 400) {
+          sendJson(response, 401, { message: 'Invalid or expired player token.' });
+          return;
+        }
+        throw error;
+      }
+      return;
+    }
+
+    const userId = typeof body.externalPlayerId === 'string' ? body.externalPlayerId : '';
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+      sendJson(response, 400, { message: 'Invalid player identity.' });
+      return;
+    }
+    if (action === 'balance') {
+      try {
+        sendJson(response, 200, await supabaseRpc('get_pushvault_player_balance', { p_user_id: userId }));
+      } catch (error) {
+        if (error.statusCode === 400) {
+          sendJson(response, 404, { message: 'Player account is unavailable.' });
+          return;
+        }
+        throw error;
+      }
+      return;
+    }
+
+    const transactionId = typeof body.transactionId === 'string' ? body.transactionId.trim() : '';
+    const amount = typeof body.amount === 'number' ? body.amount
+      : typeof body.amount === 'string' && body.amount.trim() ? Number(body.amount) : NaN;
+    const reason = action === 'debit' ? 'BET' : String(body.reason || '');
+    const roundId = body.roundId == null ? null : String(body.roundId);
+    const gameType = body.gameType == null ? null : String(body.gameType);
+    const gameName = body.gameName == null ? null : String(body.gameName);
+    if (!transactionId || transactionId.length > 160 || !Number.isFinite(amount) || amount < 0
+      || (action === 'debit' && amount <= 0)
+      || (roundId && roundId.length > 160)
+      || (gameType && gameType.length > 80)
+      || (gameName && gameName.length > 120)) {
+      sendJson(response, 400, { message: 'Invalid wallet transaction.' });
+      return;
+    }
+    const transaction = await supabaseRpc('process_pushvault_wallet_transaction', {
+      p_provider_transaction_id: transactionId,
+      p_user_id: userId,
+      p_operation: action,
+      p_amount: amount,
+      p_reason: reason,
+      p_round_id: roundId,
+      p_game_type: gameType,
+      p_game_name: gameName,
+    });
+    sendJson(response, 200, transaction);
+  } catch (error) {
+    console.error(`PushVault ${action} callback failed:`, error.message);
+    sendJson(response, error.statusCode || 500, { message: error.message || 'Unable to process wallet callback.' });
   }
 }
 
@@ -1415,6 +1698,24 @@ async function handleEvents(requestUrl, response, request) {
 const server = createServer(async (request, response) => {
   try {
     const requestUrl = new URL(request.url || '/', 'http://localhost');
+    if (requestUrl.pathname === '/api/casino/launch') {
+      await handleCasinoLaunch(request, response);
+      return;
+    }
+    if (requestUrl.pathname === '/api/admin/casino/status') {
+      await handleCasinoAdminStatus(request, response);
+      return;
+    }
+    const walletAction = {
+      '/api/aviator/validate': 'validate',
+      '/api/aviator/balance': 'balance',
+      '/api/aviator/debit': 'debit',
+      '/api/aviator/credit': 'credit',
+    }[requestUrl.pathname];
+    if (walletAction) {
+      await handlePushVaultWallet(request, response, walletAction);
+      return;
+    }
     if (requestUrl.pathname === '/api/bonus-bet') {
       await handleBonusBet(request, response);
       return;

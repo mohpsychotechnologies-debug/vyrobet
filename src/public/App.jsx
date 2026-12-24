@@ -18,6 +18,41 @@ import { getRegistrationBonusEligibility } from './registration-bonus.js';
 import { incrementLeaderboardBet, fetchLeaderboard, fetchUserLeaderboardPosition } from '../shared/leaderboard.js';
 import { fetchReferralLeaderboard, validateReferralCode } from '../shared/referrals.js';
 
+const PAGE_PATHS = {
+  sports: '/sports',
+  live: '/live',
+  casino: '/casino',
+  'vyro-league': '/vyro-league',
+  jackpots: '/jackpots',
+  leaderboard: '/leaderboard',
+  promotions: '/promotions',
+  app: '/app',
+  account: '/account',
+  faq: '/faq',
+  help: '/help',
+  about: '/about',
+  legal: '/terms-and-conditions',
+};
+const PATH_PAGES = new Map([
+  ['/', 'sports'],
+  ...Object.entries(PAGE_PATHS).map(([page, path]) => [path, page]),
+]);
+const PAGE_TITLES = {
+  sports: 'Sports',
+  live: 'Live Betting',
+  casino: 'Casino',
+  'vyro-league': 'Vyro League',
+  jackpots: 'Jackpots',
+  leaderboard: 'Leaderboard',
+  promotions: 'Promotions',
+  app: 'VyroBet App',
+  account: 'My Account',
+  faq: 'FAQs',
+  help: 'Help Centre',
+  about: 'About VyroBet',
+  legal: 'Terms & Conditions',
+};
+const resolvePageFromPath = (pathname) => PATH_PAGES.get(pathname.replace(/\/+$/, '') || '/') || null;
 const RESULTS_URL = '/api/results';
 const PAGE_SIZE = 15; // Reduced from 20 for faster initial render
 const HISTORY_CACHE_TTL = { live: 30000, results: 60000 };
@@ -474,7 +509,7 @@ function Pagination({ page, count, onChange, label = 'Pages' }) {
 }
 
 function App() {
-  const [page, setPage] = useState('sports');
+  const [page, setPage] = useState(() => resolvePageFromPath(window.location.pathname) || 'sports');
   const [navOpen, setNavOpen] = useState(false);
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [toast, setToast] = useState('');
@@ -541,6 +576,12 @@ function App() {
   const [casinoLoading, setCasinoLoading] = useState(false);
   const [casinoLoaded, setCasinoLoaded] = useState(false);
   const [casinoError, setCasinoError] = useState(false);
+  const [casinoLaunchUrl, setCasinoLaunchUrl] = useState('');
+  const [casinoLaunchTitle, setCasinoLaunchTitle] = useState('');
+  const [casinoLaunchGameKey, setCasinoLaunchGameKey] = useState('');
+  const [casinoLaunchLoading, setCasinoLaunchLoading] = useState(false);
+  const [casinoLaunchError, setCasinoLaunchError] = useState('');
+  const [casinoLaunchEnabled, setCasinoLaunchEnabled] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [installStatus, setInstallStatus] = useState('Use your browser install option to add Vyrobet to your home screen.');
   const [appInstallDisabled, setAppInstallDisabled] = useState(false);
@@ -959,9 +1000,18 @@ function App() {
     } finally { setResultLoading(false); }
   };
 
-  const openPage = (next) => {
-    if (next === 'account' && !account.signedIn) { setAuthModal('signin'); return; }
+  const openPage = (next, { pushHistory = true, replaceHistory = false, skipAuthCheck = false, legalCategory: nextLegalCategory = 0 } = {}) => {
+    if (next === 'account' && !account.signedIn && !skipAuthCheck) { setAuthModal('signin'); return; }
+    const nextPath = PAGE_PATHS[next];
+    if (nextPath && window.location.pathname !== nextPath) {
+      if (replaceHistory) window.history.replaceState({ page: next }, '', nextPath);
+      else if (pushHistory) window.history.pushState({ page: next }, '', nextPath);
+    }
     setPage(next);
+    if (next === 'legal') {
+      setLegalCategory(nextLegalCategory);
+      setLegalOpen(null);
+    }
     setNavOpen(false);
     setMobileSidebar(false);
     setMobileMenuPage(next);
@@ -972,6 +1022,36 @@ function App() {
     if (next === 'jackpots') loadAdminState().catch((error) => notify(error.message || 'Unable to load jackpot details.'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const openPageRef = useRef(openPage);
+  openPageRef.current = openPage;
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = resolvePageFromPath(window.location.pathname);
+      if (next === 'account' && !account.signedIn) {
+        setAuthModal('signin');
+        openPageRef.current('sports', { pushHistory: false, replaceHistory: true });
+        return;
+      }
+      openPageRef.current(next || 'sports', { pushHistory: false, replaceHistory: !next });
+    };
+    const currentPage = resolvePageFromPath(window.location.pathname);
+    if (!currentPage) {
+      window.history.replaceState({ page: 'sports' }, '', PAGE_PATHS.sports);
+    } else if (window.location.pathname !== '/' && PAGE_PATHS[currentPage] !== window.location.pathname) {
+      window.history.replaceState({ page: currentPage }, '', PAGE_PATHS[currentPage]);
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [account.signedIn]);
+
+  useEffect(() => {
+    document.title = `VyroBet — ${PAGE_TITLES[page] || 'Sports'}`;
+    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+    document.querySelector('link[rel="canonical"]')?.setAttribute('href', canonicalUrl);
+    document.querySelector('meta[property="og:url"]')?.setAttribute('content', canonicalUrl);
+  }, [page]);
 
   const copyReferralLink = async () => {
     if (!account.referralCode) return;
@@ -1164,7 +1244,10 @@ function App() {
       setCasinoGames(payload.games);
       setCasinoLoaded(true);
       setCasinoApiStatus(payload.source === 'catalog' ? 'Catalog API connected' : 'Legacy catalogue active');
-      setCasinoStatus(`Showing ${payload.games.length} of ${payload.games.length} active casino games. Preview links open on the provider site.`);
+      setCasinoLaunchEnabled(payload.realMoneyLaunchEnabled === true);
+      setCasinoStatus(payload.realMoneyLaunchEnabled
+        ? `Showing ${payload.games.length} active titles. Sign in to launch supported games with your Vyrobet balance.`
+        : 'Catalogue loaded. Real-money launches remain disabled until server setup and PushVault certification are complete.');
     } catch (error) {
       console.error('Unable to load casino games:', error);
       setCasinoApiStatus('Catalogue unavailable');
@@ -1173,6 +1256,70 @@ function App() {
       notify(error.message || 'Unable to load casino games.');
     } finally { setCasinoLoading(false); }
   }, [casinoLoaded, casinoLoading, notify]);
+
+  const launchCasinoGame = async (game) => {
+    if (!account.signedIn || !supabase) {
+      setAuthModal('signin');
+      notify('Log in to launch a casino game.');
+      return;
+    }
+    if (!game.gameKey) {
+      notify('This game is missing its PushVault launch key.');
+      return;
+    }
+    setCasinoLaunchLoading(true);
+    setCasinoLaunchGameKey(game.gameKey);
+    setCasinoLaunchError('');
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session?.access_token) {
+        setAuthModal('signin');
+        throw new Error('Your session expired. Log in again to play.');
+      }
+      const response = await fetch('/api/casino/launch', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+        body: JSON.stringify({ gameKey: game.gameKey }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Unable to launch this casino game.');
+      const iframeUrl = new URL(payload.iframeUrl);
+      if (iframeUrl.protocol !== 'https:' || !(iframeUrl.hostname === 'pushvault.shop' || iframeUrl.hostname.endsWith('.pushvault.shop'))) {
+        throw new Error('PushVault returned an invalid game session URL.');
+      }
+      setCasinoLaunchTitle(payload.title || game.title || 'Casino game');
+      setCasinoLaunchUrl(iframeUrl.href);
+      setCasinoStatus('Secure game session connected. Bets use your Vyrobet cash balance.');
+    } catch (error) {
+      console.error('Unable to launch PushVault game:', error);
+      setCasinoLaunchError(error.message || 'Unable to launch this casino game.');
+      notify(error.message || 'Unable to launch this casino game.');
+    } finally {
+      setCasinoLaunchLoading(false);
+      setCasinoLaunchGameKey('');
+    }
+  };
+
+  const closeCasinoGame = useCallback(async () => {
+    setCasinoLaunchUrl('');
+    setCasinoLaunchTitle('');
+    setCasinoLaunchError('');
+    if (!supabase) return;
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      if (error) throw error;
+      if (data.user) await loadAccount(data.user);
+    } catch (error) {
+      console.error('Unable to refresh wallet after casino play:', error);
+      notify('Game closed, but your balance could not refresh. Reopen My Account to check it.');
+    }
+  }, [loadAccount, notify]);
 
   const loadLeague = useCallback(async (category = leagueCategory) => {
     const requestId = ++leagueLoadSequence.current;
@@ -1693,7 +1840,7 @@ function App() {
       if (error) throw error;
       await loadAccount(data.user);
       setAuthModal('');
-      setPage('account');
+      openPage('account', { skipAuthCheck: true });
       notify('Logged in with Supabase. Your account area is ready.');
     } catch (error) { setAuthError(error.message || 'Supabase authentication failed.'); }
     finally { setAccountLoading(false); }
@@ -1777,7 +1924,7 @@ function App() {
       await loadAccount(data.user);
       setAuthModal('');
       setPendingRegistration(null);
-      setPage('account');
+      openPage('account', { skipAuthCheck: true });
       notify(bonusMessage);
     } catch (error) { setConfirmationStatus(error.message || 'Unable to confirm the email code.'); }
     finally { setAccountLoading(false); }
@@ -1940,7 +2087,7 @@ function App() {
     if (error) { notify(error.message || 'Unable to sign out.'); return; }
     setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '' });
     setUseRegistrationBonus(false);
-    setPage('sports');
+    openPage('sports');
     notify('Signed out of Supabase.');
   };
 
@@ -2221,6 +2368,10 @@ function App() {
       openPage('jackpots');
       return;
     }
+    if (destination === 'deposit') {
+      setWalletModal('deposit');
+      return;
+    }
     openPage(destination);
   };
 
@@ -2294,15 +2445,17 @@ function App() {
       </div>
       <div className="promotions-grid">
         {[
-          ['referral', 'REFER & WIN', 'Refer & Win', 'Earn KSh 10 for each friend who verifies their email. Weekly top three share KSh 1,500.', 'Refer friends', 'refer-and-win'],
-          ['weekly-jackpot', 'WEEKLY JACKPOT', 'Weekly Jackpot', 'Make predictions in the weekly jackpot round. Check the jackpot page for current prizes and entry details.', 'View weekly jackpot', 'weekly-jackpot'],
-          ['daily-jackpot', 'DAILY JACKPOT', 'Daily Jackpot', 'Make predictions in the daily jackpot round. Check the jackpot page for current prizes and entry details.', 'View daily jackpot', 'daily-jackpot'],
-          ['casino', '20 SPINS', 'Deposit KSh 99, get 20 spins', 'Reward crediting is not available yet.', 'Browse casino', 'casino'],
-          ['responsible', '10 SPINS', 'Download the app, unlock 10 spins', 'This offer is not available yet.', 'Get the app', 'app'],
-          ['sports', 'KSh 20', 'Register an account and get KSh 20', 'One-time sportsbook bonus credited after email confirmation. Use on qualifying accumulators with 5+ different fixtures and odds of 2.00+ on every selection. Bonus wins pay profit only; bonus and cash cannot be combined. See Terms & Conditions.', 'Join now', 'join'],
-        ].map(([style, label, title, copy, action, destination]) => (
+          ['referral', '/promotions/refer-and-earn.png', 'Refer & Win', 'Earn KSh 10 for each friend who verifies their email. Weekly top three share KSh 1,500.', 'Open Refer & Win', 'refer-and-win'],
+          ['weekly-jackpot', '/promotions/weekly-jackpot.png', 'Weekly Jackpot', 'Make predictions in the weekly jackpot round. Check the jackpot page for current prizes and entry details.', 'View weekly jackpot', 'weekly-jackpot'],
+          ['daily-jackpot', '/promotions/daily-jackpot.png', 'Daily Jackpot', 'Make predictions in the daily jackpot round. Check the jackpot page for current prizes and entry details.', 'View daily jackpot', 'daily-jackpot'],
+          ['casino', '/promotions/deposit-99-spins.png', 'Deposit KSh 99, get 20 spins', 'Reward crediting is not available yet.', 'Open deposit', 'deposit'],
+          ['responsible', '/promotions/download-app-spins.png', 'Download the app, unlock 10 spins', 'This offer is not available yet.', 'Get the app', 'app'],
+          ['sports', '/promotions/registration-bonus.png', 'Register an account and get KSh 20', 'KSh 20 sportsbook bonus after email confirmation. See Terms & Conditions.', 'Join now', 'join'],
+        ].map(([style, poster, title, copy, action, destination]) => (
           <article className="promotion-card" key={style}>
-            <div className={`promotion-card__image promotion-card__image--${style}`}><span>{label}</span></div>
+            <div className={`promotion-card__image promotion-card__image--${style} promotion-card__image--poster`}>
+              <img src={poster} alt="" loading="lazy" decoding="async" />
+            </div>
             <div className="promotion-card__content">
               <h3 className="promotion-card__title">{title}</h3>
               <p className="promotion-card__description">{copy}</p>
@@ -2463,7 +2616,7 @@ function App() {
         </div><div className="sidebar-card"><span className="sidebar-card__icon">♧</span><strong>Play your way</strong><p>Set limits and take breaks. Keep play fun.</p><a href="#responsible-play" onClick={(event) => { event.preventDefault(); setPolicyModal('responsible'); }}>Learn more <span aria-hidden="true">→</span></a></div>
       </aside>
       <div className="sports-main">
-        <div className="section-heading"><div className="section-heading__title-row"><button className="sports-menu-toggle" type="button" aria-controls="sports-sidebar" aria-expanded={mobileSidebar} onClick={() => setMobileSidebar(true)}><span aria-hidden="true">☰</span><span>Sports</span></button><div><p className="eyebrow eyebrow--small">FIXTURES & ODDS</p><div className="competition-heading"><h2>{selectedStatus === 'Live' ? `${currentSport?.name || 'All sports'} · Live fixtures` : currentSport?.name || 'All sports'}</h2><span className="fixture-count" hidden={!matches.length}>{matches.length} fixtures</span></div></div></div>
+        <div className="section-heading section-heading--fixtures"><div className="section-heading__title-row"><button className="sports-menu-toggle" type="button" aria-controls="sports-sidebar" aria-expanded={mobileSidebar} onClick={() => setMobileSidebar(true)}><span aria-hidden="true">☰</span><span>Sports</span></button><div><p className="eyebrow eyebrow--small">FIXTURES & ODDS</p><div className="competition-heading"><h2>{selectedStatus === 'Live' ? `${currentSport?.name || 'All sports'} · Live fixtures` : currentSport?.name || 'All sports'}</h2><span className="fixture-count" hidden={!matches.length}>{matches.length} fixtures</span></div></div></div>
           <div className="event-tools"><div className="event-filters" role="group" aria-label="Filter events"><button className={`filter-chip${selectedStatus === 'All' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('All')}>All</button><button className={`filter-chip${selectedStatus === 'Live' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Live')}><span className="live-dot" /> Live <span className="filter-count">{liveCount}</span></button><button className={`filter-chip${selectedStatus === 'Upcoming' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Upcoming')}>Upcoming</button></div>
             {page === 'live' && <div className="live-sport-filters" role="group" aria-label="Filter live games by sport"><button type="button" className={`live-sport-filter${!sportId ? ' is-active' : ''}`} aria-pressed={!sportId} onClick={() => chooseSport('')}>All</button>{catalog.map((sport) => <button key={sport.id} type="button" className={`live-sport-filter${String(sportId) === String(sport.id) ? ' is-active' : ''}`} aria-pressed={String(sportId) === String(sport.id)} onClick={() => chooseSport(sport.id)}>{sport.name}</button>)}</div>}
             <div className="feed-controls feed-controls--league"><label htmlFor="competition-select">League</label><select id="competition-select" value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} disabled={!currentSport || !competitionOptions.length}><option value="all">{currentSport ? `All ${currentSport.name} leagues (${competitionOptions.length})` : 'Choose a sport first'}</option>{competitionOptions.map((competition) => <option value={competition.id} key={competition.id}>{competition.name}{competition.country ? ` · ${competition.country}` : ''} ({competition.matchCount})</option>)}</select></div>
@@ -2516,19 +2669,44 @@ function App() {
       }
     </section>}
 
-    {page === 'casino' && <section className="casino-section"><div className="casino-banner"><div><p className="eyebrow eyebrow--small">YOUR NEXT FAVORITE GAME</p><h2>Casino games</h2><p>Browse active titles from the provider. Games with a provider preview link open in a new tab; other titles need a provider launch session.</p></div><div className="casino-banner__chips" aria-hidden="true">♠　♦　♣　♥</div></div>
+    {page === 'casino' && <section className="casino-section"><div className="casino-banner"><div><p className="eyebrow eyebrow--small">YOUR NEXT FAVORITE GAME</p><h2>Casino games</h2><p>Sign in to launch supported titles securely in this page using your Vyrobet cash balance.</p></div><div className="casino-banner__chips" aria-hidden="true">♠　♦　♣　♥</div></div>
       <div className="category-strip" role="group" aria-label="Casino game categories">{[['all', 'All games'], ['casino', 'Casino'], ['slots', 'Slots'], ['crash', 'Crash'], ['virtual', 'Virtual'], ['featured', 'Featured']].map(([key, label]) => <button key={key} type="button" className={`category-option${casinoCategory === key ? ' is-active' : ''}`} aria-pressed={casinoCategory === key} onClick={() => setCasinoCategory(key)}>{label}</button>)}</div>
       <div className="casino-toolbar"><div><p className="eyebrow eyebrow--small">CASINO API INTEGRATION</p><h2>Game library</h2></div><span className="casino-api-status"><span className="casino-api-status__dot" />{casinoApiStatus}</span></div>
       <div className="casino-integration-grid"><section className="casino-library-panel"><div className="casino-panel-heading"><div><p className="eyebrow eyebrow--small">PROVIDER CATALOGUE</p><h3>Games from your API</h3></div><span className="casino-panel-count">{casinoLoading ? 'Loading…' : `${filteredCasinoGames.length} games`}</span></div><p className="casino-integration-copy" role="status" aria-live="polite">{casinoStatus}</p>{casinoError && <button className="button button--outline casino-retry-button" type="button" onClick={() => loadCasino(true)}>Retry catalogue</button>}
-        <div className="casino-game-grid" aria-label="Active casino game catalogue" aria-live="polite">{casinoLoading ? Array.from({ length: 6 }, (_, index) => <div className="casino-game-skeleton" key={index} />) : filteredCasinoGames.length ? filteredCasinoGames.map((game, index) => {
-          const title = String(game.title || 'Casino game');
-          let preview = '';
-          try { const url = new URL(game.demoUrl, 'https://api.pushvault.shop'); if (url.protocol === 'https:') preview = url.href; } catch { /* invalid provider link */ }
-          let image = '';
-          try { const url = new URL(game.thumbnail, 'https://api.pushvault.shop'); if (url.protocol === 'https:') image = url.href; } catch { /* invalid image link */ }
-          return <article className="casino-game-card" key={game.id || `${title}-${index}`}>{image ? <img className="casino-game-card__image" src={image} alt={`${title} game artwork`} loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <div className="casino-game-card__art">{title.slice(0, 1)}</div>}<div className="casino-game-card__details"><small className="casino-game-card__provider">{game.provider || 'Provider'}</small><h4>{title}</h4><span className="casino-game-card__category">{String(game.category || 'casino').replace(/[-_]/g, ' ')}</span>{(game.isNew) && <span className="casino-game-card__badge">New</span>}{preview ? <a className="casino-game-action" href={preview} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title} preview in a new tab`}>Play preview ↗</a> : <button className="casino-game-action casino-game-action--disabled" type="button" disabled title="This title requires the provider game-launch API.">Launch unavailable</button>}</div></article>;
-        }) : <p className="casino-games-empty">No games match this category.</p>}</div>
-      </section><section className="casino-launch-panel"><div className="casino-panel-heading"><div><p className="eyebrow eyebrow--small">PROVIDER EMBED</p><h3>Game access</h3></div><span className="casino-launch-indicator">{casinoGames.filter((game) => game.demoUrl).length} preview links available</span></div><div className="casino-game-frame"><div className="casino-game-frame__empty"><span className="casino-game-frame__icon">✦</span><strong>Choose a game to play</strong><p>Provider preview links open on the provider’s site. Other games need the provider’s launch API.</p></div></div><p className="casino-integration-note">Only provider preview links are available; no real-money sessions are connected.</p></section></div><p className="preview-disclaimer">Catalogue information is supplied by the provider. Preview links open externally. No real-money play or provider wallet is connected.</p>
+        <div className="casino-game-grid" aria-label="Active casino game catalogue" aria-live="polite">
+          {casinoLoading ? Array.from({ length: 6 }, (_, index) => <div className="casino-game-skeleton" key={index} />) : filteredCasinoGames.length ? filteredCasinoGames.map((game, index) => {
+            const title = String(game.title || 'Casino game');
+            const hasSecureLaunch = Boolean(game.gameKey && game.iframeBaseUrl);
+            let preview = '';
+            try { const url = new URL(game.demoUrl, 'https://api.pushvault.shop'); if (url.protocol === 'https:') preview = url.href; } catch { /* invalid provider link */ }
+            let image = '';
+            try { const url = new URL(game.thumbnail, 'https://api.pushvault.shop'); if (url.protocol === 'https:') image = url.href; } catch { /* invalid image link */ }
+            return <article className="casino-game-card" key={game.id || `${title}-${index}`}>
+              {image ? <img className="casino-game-card__image" src={image} alt={`${title} game artwork`} loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <div className="casino-game-card__art">{title.slice(0, 1)}</div>}
+              <div className="casino-game-card__details">
+                <small className="casino-game-card__provider">{game.provider || 'Provider'}</small>
+                <h4>{title}</h4>
+                <span className="casino-game-card__category">{String(game.category || 'casino').replace(/[-_]/g, ' ')}</span>
+                {game.isNew && <span className="casino-game-card__badge">New</span>}
+                {hasSecureLaunch && casinoLaunchEnabled
+                  ? <button className="casino-game-action" type="button" disabled={casinoLaunchLoading} onClick={() => launchCasinoGame(game)}>{casinoLaunchGameKey === game.gameKey ? 'Launching…' : 'Play with cash'}</button>
+                  : preview
+                    ? <a className="casino-game-action" href={preview} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title} preview in a new tab`}>Play preview ↗</a>
+                    : <button className="casino-game-action casino-game-action--disabled" type="button" disabled title={hasSecureLaunch ? 'Real-money launches are disabled until server setup and PushVault certification are complete.' : 'This title needs valid PushVault launch metadata.'}>{hasSecureLaunch ? 'Play unavailable' : 'Launch unavailable'}</button>}
+              </div>
+            </article>;
+          }) : <p className="casino-games-empty">No games match this category.</p>}
+        </div>
+      </section><section className="casino-launch-panel">
+        <div className="casino-panel-heading"><div><p className="eyebrow eyebrow--small">PROVIDER EMBED</p><h3>{casinoLaunchTitle || 'Game access'}</h3></div><span className="casino-launch-indicator">{casinoLaunchEnabled ? `${casinoGames.filter((game) => game.gameKey && game.iframeBaseUrl).length} secure launches` : 'Launch disabled'}</span></div>
+        {casinoLaunchError && <p className="casino-integration-error" role="alert">{casinoLaunchError}</p>}
+        <div className={`casino-game-frame${casinoLaunchUrl ? ' is-active' : ''}`}>
+          {casinoLaunchUrl
+            ? <div className="casino-game-frame__session"><div className="casino-game-frame__session-bar"><strong>{casinoLaunchTitle}</strong><button className="casino-game-action" type="button" onClick={closeCasinoGame}>Close game</button></div><iframe title={`${casinoLaunchTitle} casino game`} src={casinoLaunchUrl} allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="no-referrer" /></div>
+            : <div className="casino-game-frame__empty"><span className="casino-game-frame__icon">✦</span><strong>{casinoLaunchLoading ? 'Preparing secure game session…' : 'Choose a game to play'}</strong><p>Sign in, then launch a supported title. Game wagers and results settle against your Vyrobet cash balance.</p></div>}
+        </div>
+        <p className="casino-integration-note">PushVault launches require active server credentials, wallet callbacks, and provider certification.</p>
+      </section></div><p className="preview-disclaimer">Casino play uses your Vyrobet cash balance and is available only when the secure PushVault integration is enabled.</p>
     </section>}
 
     {page === 'vyro-league' && <section className="collection-section vyro-league-layout"><div className="collection-banner collection-banner--league"><div><p className="eyebrow eyebrow--small">VYRO LEAGUE</p><h2>Choose your league</h2><p>Browse competitions in the Vyro League hub.</p></div></div><div className="vyro-league-controls"><div className="category-strip" role="group" aria-label="Vyro League competitions">{[['srl', 'SRL Games'], ['english', 'English League'], ['spanish', 'Spanish League'], ['kenyan', 'Kenyan League'], ['italian', 'Italian League'], ['champions', 'Champions League']].map(([key, label]) => <button key={key} type="button" className={`category-option${leagueCategory === key ? ' is-active' : ''}`} aria-pressed={leagueCategory === key} onClick={() => loadLeague(key)}>{label}</button>)}</div><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" aria-label="Open My Virtual bets" onClick={() => setVirtualBetsModal(true)}><span>My Virtual bets</span><span>{virtualBets.length}</span></button></div>
@@ -2866,7 +3044,7 @@ function App() {
     {page === 'legal' && <section className="info-page">
       <div className="info-page__hero info-page__hero--legal">
         <button className="info-page__back" type="button" onClick={() => openPage('sports')}>← Back</button>
-        <h1><span className="info-page__hero-icon">⚖️</span> Legal</h1>
+        <h1><span className="info-page__hero-icon">⚖️</span> {LEGAL_DATA[legalCategory].category}</h1>
         <p>Terms, privacy, responsible gaming and cookie policies</p>
       </div>
       <div className="info-page__body">
@@ -2916,8 +3094,8 @@ function App() {
         <nav className="footer-links" aria-label="Legal">
           <strong>LEGAL</strong>
           <button type="button" onClick={() => openPage('legal')}>Terms & conditions</button>
-          <button type="button" onClick={() => openPage('legal')}>Privacy policy</button>
-          <button type="button" onClick={() => openPage('legal')}>Responsible gaming</button>
+          <button type="button" onClick={() => openPage('legal', { legalCategory: 1 })}>Privacy policy</button>
+          <button type="button" onClick={() => openPage('legal', { legalCategory: 2 })}>Responsible gaming</button>
           <button type="button" onClick={() => setPolicyModal('close-account')}>Close account</button>
         </nav>
         <div className="footer-links footer-support">
@@ -2944,12 +3122,41 @@ function App() {
         </div>
       </aside>
       <div className="footer-bottom">
-        <span>© {new Date().getFullYear()} Vyrobet. All rights reserved.</span>
+        <div className="footer-bottom__legal">
+          <span>© {new Date().getFullYear()} Vyrobet. All rights reserved.</span>
+          <span className="footer-bottom__regulatory">Regulated by Gambling Regulatory Authority of Kenya</span>
+        </div>
         <span>18+ only. Please play responsibly.</span>
       </div>
     </footer>
 
-    <nav className="mobile-bottom-nav" aria-label="Mobile navigation">{[['sports','⚽','Sports'],['casino','♠','Casino'],['wallet','+','Wallet'],['jackpots','★','Jackpots'],['vyro-league','V','League']].map(([key,icon,label]) => <button key={key} type="button" className={`mobile-bottom-nav__item${mobileMenuPage === key ? ' is-active' : ''}${key === 'wallet' ? ' mobile-bottom-nav__item--wallet' : ''}`} aria-label={key === 'wallet' ? 'Open wallet actions' : label} onClick={() => key === 'wallet' ? (account.signedIn ? setWalletModal('actions') : setAuthModal('signin')) : openPage(key)}><span className="mobile-bottom-nav__icon">{icon}</span><span>{label}</span></button>)}</nav>
+    <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+      {[
+        ['sports', '⚽', 'Home'],
+        ['casino', '♠', 'Casino'],
+        ['wallet', '+', 'Wallet'],
+        ['jackpots', '★', 'Jackpots'],
+        ['vyro-league', 'V', 'League'],
+        ['profile', '👤', 'Profile'],
+      ].map(([key, icon, label]) => <button
+        key={key}
+        type="button"
+        className={`mobile-bottom-nav__item${(key === 'profile' ? page === 'account' && accountTab === 'profile' : mobileMenuPage === key) ? ' is-active' : ''}${key === 'wallet' ? ' mobile-bottom-nav__item--wallet' : ''}${key === 'profile' ? ' mobile-bottom-nav__item--profile' : ''}`}
+        aria-label={key === 'wallet' ? 'Open wallet actions' : label}
+        onClick={() => {
+          if (key === 'wallet') {
+            account.signedIn ? setWalletModal('actions') : setAuthModal('signin');
+            return;
+          }
+          if (key === 'profile') {
+            setAccountTab('profile');
+            openPage('account');
+            return;
+          }
+          openPage(key);
+        }}
+      ><span className="mobile-bottom-nav__icon">{icon}</span><span>{label}</span></button>)}
+    </nav>
     {shouldShowSlip && picks.length > 0 && <button className="mobile-slip-bar" type="button" aria-controls="bet-slip-modal" aria-haspopup="dialog" onClick={() => setSlipModal(true)}><span className="mobile-slip-bar__details"><strong>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong><span>{useRegistrationBonus ? 'Potential winnings' : 'Potential return'} {kes(Number(stake) * (useRegistrationBonus ? Math.max(0, picks.reduce((value, pick) => value * Number(pick.odds || 1), 1) - 1) : picks.reduce((value, pick) => value * Number(pick.odds || 1), 1)))}</span></span><span className="mobile-slip-bar__action">View bet slip →</span></button>}
 
     <Dialog open={slipModal} onClose={() => setSlipModal(false)} className={`bet-slip-modal${page === 'vyro-league' ? ' bet-slip-modal--league' : ''}`} labelledBy="bet-slip-modal-title"><div className="bet-slip-modal__panel"><div className="bet-slip-modal__top"><div><p className="eyebrow eyebrow--small">{page === 'vyro-league' ? 'VYRO LEAGUE / SRL PICKS' : 'YOUR PICKS'}</p><h2 id="bet-slip-modal-title">{page === 'vyro-league' ? 'League bet slip' : 'Bet slip'}</h2><span className="bet-slip-modal__count">{picks.length} {picks.length === 1 ? 'pick' : 'picks'}</span></div><div className="bet-slip-modal__balance"><span>Available balance</span><strong>{kes(balance)}</strong><small>Registration bonus: {kes(bonusBalance)}</small></div><button className="bet-slip-modal__close" type="button" aria-label="Close bet slip" onClick={() => setSlipModal(false)}>×</button></div><BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} /></div></Dialog>
@@ -2964,7 +3171,11 @@ function App() {
         <button className="wallet-modal__close" type="button" aria-label="Close deposit" onClick={() => setWalletModal('')}>×</button>
         <p className="eyebrow eyebrow--small">M-PESA DEPOSIT</p>
         <h2 id="deposit-modal-title">Deposit</h2>
-        <p className="wallet-modal__intro">Choose online STK Push or deposit offline through M-Pesa Paybill.</p>
+        <p className="wallet-modal__intro">{account.signedIn ? 'Choose online STK Push or deposit offline through M-Pesa Paybill.' : 'Log in or create an account to make a deposit.'}</p>
+        {!account.signedIn ? <div className="wallet-modal__actions">
+          <button className="button button--primary" type="button" onClick={() => { setWalletModal(''); setAuthModal('signin'); }}>Log in</button>
+          <button className="button button--outline" type="button" onClick={() => { setWalletModal(''); setAuthModal('join'); }}>Join now</button>
+        </div> : <>
         <div className="wallet-registered-phone"><span>Registered number</span><strong>{normalizePhone(account.phone) || 'Update your number in My account → Profile'}</strong></div>
         <form className="account-form wallet-form" onSubmit={(event) => submitWallet(event, 'Deposit')}>
           <label htmlFor="deposit-amount">Amount (KSh)</label><input id="deposit-amount" name="amount" type="number" min="1" step="1" required placeholder="1000" />
@@ -2978,6 +3189,7 @@ function App() {
           <button className="button button--outline" type="button" onClick={() => setWalletModal('deposit-reconciliation')}>Report deposit</button>
         </div>
         <div className="paybill-instructions"><strong>Offline M-Pesa deposit</strong><p>Go to M-Pesa → Lipa na M-Pesa → Paybill.</p><dl><div><dt>Paybill number</dt><dd>4123159</dd></div><div><dt>Account number</dt><dd>{normalizePhone(account.phone) || 'Registered phone'}</dd></div></dl><p>Enter the deposit amount and confirm. Your registered phone number is the account number.</p></div>
+        </>}
       </div>
     </Dialog>
     <Dialog open={walletModal === 'deposit-reconciliation'} onClose={() => setWalletModal('')} className="wallet-modal deposit-claim-modal" labelledBy="deposit-claim-modal-title">
@@ -3033,7 +3245,7 @@ function App() {
       </div>
     </Dialog>
 
-    <Dialog open={authModal === 'signin'} onClose={() => setAuthModal('')} className="auth-modal" labelledBy="log-in-title">
+    <Dialog open={authModal === 'signin'} onClose={() => setAuthModal('')} className="auth-modal auth-modal--signin" labelledBy="log-in-title">
       <div className="auth-modal__split">
         <div className="auth-modal__panel">
           <button className="auth-modal__close" type="button" aria-label="Close log in" onClick={() => setAuthModal('')}>×</button>

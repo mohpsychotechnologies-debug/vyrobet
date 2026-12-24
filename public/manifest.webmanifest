@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Vyrobet",
   "short_name": "Vyrobet",
-  "description": "Vyrobet sportsbook and casino preview.",
+  "description": "Sports betting, live fixtures, and casino games from Vyrobet.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

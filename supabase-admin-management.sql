@@ -42,6 +42,11 @@ $$;
 
 grant execute on function public.is_admin() to authenticated;
 
+grant select on public.weekly_referral_awards to authenticated;
+drop policy if exists "Admins read weekly referral awards" on public.weekly_referral_awards;
+create policy "Admins read weekly referral awards" on public.weekly_referral_awards
+  for select using (public.is_admin());
+
 drop policy if exists "Admins read all profiles" on public.account_profiles;
 create policy "Admins read all profiles" on public.account_profiles
   for select using (public.is_admin());
