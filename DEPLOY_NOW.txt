@@ -1,0 +1,83 @@
+🚀 QUICK DEPLOYMENT STEPS FOR VYROBET
+========================================
+
+STEP 1: Connect to Your Server
+-------------------------------
+ssh username@vyrobet.co.ke
+
+(Or use whatever method you normally use to access your server)
+
+
+STEP 2: Navigate to Project & Pull Changes
+-------------------------------------------
+cd /var/www/vyrobet
+# or wherever your project is
+
+git pull origin main
+
+
+STEP 3: Stop Server, Build, and Restart
+----------------------------------------
+# Stop server (choose one):
+pm2 stop vyrobet
+# OR: sudo systemctl stop vyrobet
+# OR: kill the process running on port 3000
+
+# Build the app:
+npm run build
+
+# Start server again:
+pm2 restart vyrobet
+# OR: sudo systemctl start vyrobet
+# OR: npm start
+
+
+STEP 4: Run Database Migration
+-------------------------------
+1. Go to: https://supabase.com/dashboard
+2. Select your Vyrobet project
+3. Click "SQL Editor" → "New query"
+4. Open file: RUN_THIS_SQL.sql (from your local computer)
+5. Copy ALL contents and paste into SQL Editor
+6. Click "Run" (or press Ctrl+Enter)
+7. Should see: "Success. No rows returned"
+
+
+STEP 5: Test Your Site
+-----------------------
+✅ Open: https://vyrobet.co.ke
+✅ Check auth modals look good (gradient logo, borders)
+✅ Click "View all markets" on a game (should be inline page)
+✅ Check casino page (no "Provider Embed" section)
+✅ Test admin panel: https://vyrobet.co.ke/admin.html
+✅ Try manual bet settlement (on small test bet first!)
+
+
+⚠️ IMPORTANT NOTES:
+====================
+- Server.mjs already has your game markets changes ✅
+- All frontend changes are in dist/ folder ✅
+- Database function MUST be run in Supabase ⚠️
+- Test manual settlement on small bets first! ⚠️
+- Maximum payout is now capped at 10 million KES ✅
+
+
+📞 IF SOMETHING GOES WRONG:
+============================
+1. Check server logs: pm2 logs vyrobet
+2. Clear browser cache: Ctrl+Shift+Delete
+3. Hard refresh: Ctrl+Shift+R
+4. See DEPLOYMENT_GUIDE.md for rollback steps
+
+
+🎯 WHAT'S NEW IN THIS DEPLOYMENT:
+===================================
+✅ Fixed 15 billion payout bug (manual settlement)
+✅ Game markets now inline page (not modal)
+✅ Beautiful auth modal styling
+✅ Casino provider panel removed
+✅ Mobile optimizations
+✅ Additional game markets support
+
+
+Ready? Let's deploy! 🚀
