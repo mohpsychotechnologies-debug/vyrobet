@@ -16,6 +16,7 @@ import {
 } from '../shared/virtual-leagues.js';
 import { getRegistrationBonusEligibility } from './registration-bonus.js';
 import { incrementLeaderboardBet, fetchLeaderboard, fetchUserLeaderboardPosition } from '../shared/leaderboard.js';
+import { fetchReferralLeaderboard } from '../shared/referrals.js';
 
 const RESULTS_URL = '/api/results';
 const PAGE_SIZE = 15; // Reduced from 20 for faster initial render
@@ -527,6 +528,11 @@ function App() {
   const [resetStatus, setResetStatus] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
   const [pendingRegistration, setPendingRegistration] = useState(null);
+  const [referralEntries, setReferralEntries] = useState([]);
+  const [referralCounts, setReferralCounts] = useState({ verified: 0, pending: 0 });
+  const [referralLoading, setReferralLoading] = useState(false);
+  const [referralError, setReferralError] = useState('');
+  const [referralCopyStatus, setReferralCopyStatus] = useState('');
   const [casinoGames, setCasinoGames] = useState([]);
   const [casinoStatus, setCasinoStatus] = useState('Open the casino page to load active casino games.');
   const [casinoApiStatus, setCasinoApiStatus] = useState('Catalogue not loaded');
@@ -603,7 +609,7 @@ function App() {
 
   const loadAccount = useCallback(async (user) => {
     if (!user || !supabase) {
-      setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '' });
+      setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '', referralCode: '' });
       setDepositClaims([]);
       setDepositTransactionId('');
       setJackpotPredictions({ daily: {}, weekly: {} });
@@ -621,7 +627,7 @@ function App() {
       const error = profile.error || txs.error || bets.error || predictions.error || claims.error;
       if (error) throw error;
       if (profile.data?.is_active === false) {
-        setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '' });
+        setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '', referralCode: '' });
         setDepositClaims([]);
         setJackpotPredictions({ daily: {}, weekly: {} });
         const { error: signOutError } = await supabase.auth.signOut();
@@ -641,6 +647,7 @@ function App() {
         name: profile.data?.full_name || user.user_metadata?.full_name || '',
         phone: profile.data?.phone || '', balance: Number(profile.data?.balance) || 0,
         bonusBalance: Number(profile.data?.bonus_balance) || 0,
+        referralCode: profile.data?.referral_code || '',
         transactions: (txs.data || []).map((item) => ({
           id: item.id, createdAt: item.created_at, date: new Date(item.created_at).toLocaleDateString(),
           type: item.type, method: item.method, phoneNumber: item.phone_number || '',
@@ -963,6 +970,18 @@ function App() {
     if (next === 'casino') loadCasino();
     if (next === 'jackpots') loadAdminState().catch((error) => notify(error.message || 'Unable to load jackpot details.'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const copyReferralLink = async () => {
+    if (!account.referralCode) return;
+    const referralLink = `${window.location.origin}/?ref=${encodeURIComponent(account.referralCode)}`;
+    try {
+      await navigator.clipboard.writeText(referralLink);
+      setReferralCopyStatus('Referral link copied.');
+    } catch (error) {
+      console.error('Unable to copy referral link:', error);
+      setReferralCopyStatus('Copy is unavailable. Select and copy the link above.');
+    }
   };
 
   const chooseSport = (id) => {
@@ -1686,11 +1705,18 @@ function App() {
     const phone = normalizePhone(form.get('phone'));
     if (!phone) { setAuthError('Enter a valid Kenyan mobile number, e.g. 0712 345 678.'); return; }
     if (!supabase) { setAuthError('Supabase is unavailable. Check the project configuration.'); return; }
-    const registration = { email: String(form.get('email')), password, name: String(form.get('name')), phone };
+    const referralCode = new URLSearchParams(window.location.search).get('ref')?.trim().toUpperCase() || '';
+    const registration = { email: String(form.get('email')), password, name: String(form.get('name')), phone, referralCode };
     setAccountLoading(true);
     setAuthError('');
     try {
-      const { error } = await supabase.auth.signInWithOtp({ email: registration.email, options: { shouldCreateUser: true, data: { full_name: registration.name, phone } } });
+      const { error } = await supabase.auth.signInWithOtp({
+        email: registration.email,
+        options: {
+          shouldCreateUser: true,
+          data: { full_name: registration.name, phone, ...(referralCode ? { referral_code: referralCode } : {}) },
+        },
+      });
       if (error) throw error;
       setPendingRegistration(registration);
       setAuthModal('confirm');
@@ -2120,6 +2146,27 @@ function App() {
       });
   }, [page, account.userId]);
 
+  useEffect(() => {
+    if (page !== 'refer-and-earn') return;
+    let active = true;
+    setReferralLoading(true);
+    setReferralError('');
+    fetchReferralLeaderboard(supabase, account.userId)
+      .then(({ entries, verifiedCount, pendingCount }) => {
+        if (!active) return;
+        setReferralEntries(entries);
+        setReferralCounts({ verified: verifiedCount, pending: pendingCount });
+      })
+      .catch((error) => {
+        console.error('Failed to load referral leaderboard:', error);
+        if (active) setReferralError('Referral leaderboard could not be loaded. Please try again later.');
+      })
+      .finally(() => {
+        if (active) setReferralLoading(false);
+      });
+    return () => { active = false; };
+  }, [page, account.userId]);
+
   const installApp = async () => {
     if (!installPrompt) { setInstallStatus('Use your browser’s install option to add Vyrobet to your home screen.'); return; }
     try {
@@ -2165,7 +2212,7 @@ function App() {
       <a className="brand" href="#" aria-label="Vyrobet home" onClick={(event) => { event.preventDefault(); openPage('sports'); }}><img className="brand__logo" src="/vyrobet-logo.png" alt="" /></a>
       <nav className={`main-nav${navOpen ? ' is-open' : ''}`} aria-label="Main navigation">
         <button className="main-nav__close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}>×</button>
-        {[['sports', 'Sports'], ['live', <>Live <span className="nav-live-count" aria-label={`${liveCount} live games`}>{liveCount}</span></>], ['casino', 'Casino'], ['vyro-league', 'Vyro League'], ['jackpots', 'Jackpots'], ['leaderboard', 'Leaderboard'], ['promotions', 'Promotions']].map(([key, label]) => <button key={key} className={`nav-link${page === key || (key === 'sports' && page === 'live') ? ' is-active' : ''}${key === 'promotions' ? ' nav-link--quiet' : ''}`} type="button" onClick={() => openPage(key)}>{label}</button>)}
+        {[['sports', 'Sports'], ['live', <>Live <span className="nav-live-count" aria-label={`${liveCount} live games`}>{liveCount}</span></>], ['casino', 'Casino'], ['vyro-league', 'Vyro League'], ['jackpots', 'Jackpots'], ['leaderboard', 'Leaderboard'], ['refer-and-earn', 'Refer & Earn'], ['promotions', 'Promotions']].map(([key, label]) => <button key={key} className={`nav-link${page === key || (key === 'sports' && page === 'live') ? ' is-active' : ''}${key === 'promotions' ? ' nav-link--quiet' : ''}`} type="button" onClick={() => openPage(key)}>{label}</button>)}
         {account.signedIn && <button className="nav-link" type="button" onClick={() => openPage('account')}>My account</button>}
         {!account.signedIn && <><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('signin')}>Sign in</button><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('join')}>Join now</button></>}
       </nav>
@@ -2354,6 +2401,64 @@ function App() {
           </div>
         </>
       )}
+    </section>}
+
+    {page === 'refer-and-earn' && <section className="referral-section" aria-labelledby="referral-title">
+      <div className="leaderboard-heading">
+        <div>
+          <p className="eyebrow eyebrow--small">INVITE FRIENDS</p>
+          <h2 id="referral-title">Refer &amp; Earn</h2>
+          <p className="leaderboard-subtitle">Earn KSh 10 for each friend who registers and verifies their email.</p>
+        </div>
+      </div>
+      <div className="referral-rewards">
+        <article><span>Successful referral</span><strong>KSh 10</strong><small>Credited to your cash balance after email verification.</small></article>
+        <article><span>Weekly prize pool</span><strong>KSh 1,500</strong><small>Top three referrers win KSh 750, KSh 450, and KSh 300.</small></article>
+      </div>
+      {account.signedIn ? (
+        <div className="referral-share-card">
+          <div>
+            <p className="eyebrow eyebrow--small">YOUR INVITE LINK</p>
+            <h3>Share your link with friends</h3>
+            <p>They need to create an account and confirm their email for your KSh 10 reward to count.</p>
+          </div>
+          {account.referralCode ? <>
+            <div className="referral-link-row">
+              <input aria-label="Your referral link" readOnly value={`${window.location.origin}/?ref=${encodeURIComponent(account.referralCode)}`} onFocus={(event) => event.target.select()} />
+              <button className="button button--primary" type="button" onClick={copyReferralLink}>Copy link</button>
+            </div>
+            <p className="referral-copy-status" role="status" aria-live="polite">{referralCopyStatus}</p>
+          </> : <p className="referral-error" role="status">Your invite link is not available. Refresh your account or contact support.</p>}
+          <div className="referral-stats">
+            <div><strong>{referralCounts.verified}</strong><span>Verified referrals</span></div>
+            <div><strong>{referralCounts.pending}</strong><span>Awaiting email verification</span></div>
+          </div>
+        </div>
+      ) : (
+        <div className="referral-share-card referral-signin-card">
+          <h3>Sign in to get your personal invite link</h3>
+          <button className="button button--primary" type="button" onClick={() => setAuthModal('signin')}>Sign in</button>
+          <button className="button button--outline" type="button" onClick={() => setAuthModal('join')}>Create account</button>
+        </div>
+      )}
+      <div className="referral-leaderboard">
+        <div className="referral-leaderboard__heading">
+          <div><p className="eyebrow eyebrow--small">WEEKLY RANKINGS</p><h3>Top referrers this week</h3></div>
+          <span>Top 3 share KSh 1,500</span>
+        </div>
+        {referralLoading ? <p className="referral-empty" role="status">Loading referral leaderboard…</p>
+          : referralError ? <p className="referral-error" role="alert">{referralError}</p>
+            : referralEntries.length ? <div className="referral-table">
+              <div className="referral-table__header"><span>Rank</span><span>Referrer</span><span>Verified</span><span>Prize</span></div>
+              {referralEntries.map((entry) => <div className={`referral-table__row${entry.user_id === account.userId ? ' is-current-user' : ''}`} key={entry.user_id}>
+                <strong>{entry.rank <= 3 ? ['🥇', '🥈', '🥉'][entry.rank - 1] : `#${entry.rank}`}</strong>
+                <span>{entry.display_name}{entry.user_id === account.userId && <b>You</b>}</span>
+                <span>{entry.verified_referrals}</span>
+                <strong>{Number(entry.prize_amount) ? kes(entry.prize_amount) : '—'}</strong>
+              </div>)}
+            </div> : <p className="referral-empty">No verified referrals yet this week. Share your link to get on the leaderboard.</p>}
+        <p className="referral-note">The leaderboard runs Monday to Sunday. Referred accounts count after email verification. Weekly prizes are credited after the week closes.</p>
+      </div>
     </section>}
 
     {page === 'app' && <section className="app-install-section"><div className="app-install-card"><p className="eyebrow eyebrow--small">VYROBET APP</p><h2>Take Vyrobet with you</h2><p className="app-install-card__intro">Install Vyrobet on your phone for quick access from your home screen.</p>{installPrompt && <button className="button button--primary app-install-button" type="button" onClick={installApp} disabled={appInstallDisabled}>Install Vyrobet</button>}<p className="app-install-status" role="status" aria-live="polite">{installStatus}</p><div className="app-install-steps"><article><strong>Android</strong><p>In Chrome, open the browser menu and choose Install app or Add to Home screen.</p></article><article><strong>iPhone or iPad</strong><p>In Safari, tap Share, then choose Add to Home Screen.</p></article></div><p className="app-install-card__note">Vyrobet is a web app and requires an internet connection. No separate APK download is available.</p></div></section>}
