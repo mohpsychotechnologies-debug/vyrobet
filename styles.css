@@ -1438,6 +1438,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
   .game-markets-modal__close { width: 44px; height: 44px; }
   .additional-markets-browser__tab { min-height: 46px; padding: 0 11px; font-size: 10px; }
   .additional-markets-browser__collapse { flex-basis: 38px; }
+  .game-markets-trigger { min-height: 42px; padding: 0 12px; font-size: 11px; }
   .additional-markets-browser__search { width: 100%; }
   .additional-markets-browser__list { gap: 6px; padding: 0 5px 5px; }
   .additional-market-card__body .odds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
