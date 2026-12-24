@@ -16,7 +16,7 @@ import {
 } from '../shared/virtual-leagues.js';
 import { getRegistrationBonusEligibility } from './registration-bonus.js';
 import { incrementLeaderboardBet, fetchLeaderboard, fetchUserLeaderboardPosition } from '../shared/leaderboard.js';
-import { fetchReferralLeaderboard } from '../shared/referrals.js';
+import { fetchReferralLeaderboard, validateReferralCode } from '../shared/referrals.js';
 
 const RESULTS_URL = '/api/results';
 const PAGE_SIZE = 15; // Reduced from 20 for faster initial render
@@ -529,7 +529,8 @@ function App() {
   const [resetBusy, setResetBusy] = useState(false);
   const [pendingRegistration, setPendingRegistration] = useState(null);
   const [referralEntries, setReferralEntries] = useState([]);
-  const [referralCounts, setReferralCounts] = useState({ verified: 0, pending: 0 });
+  const [referralCounts, setReferralCounts] = useState({ verified: 0, pending: 0, ineligible: 0 });
+  const [referralHistory, setReferralHistory] = useState([]);
   const [referralLoading, setReferralLoading] = useState(false);
   const [referralError, setReferralError] = useState('');
   const [referralCopyStatus, setReferralCopyStatus] = useState('');
@@ -1706,10 +1707,17 @@ function App() {
     if (!phone) { setAuthError('Enter a valid Kenyan mobile number, e.g. 0712 345 678.'); return; }
     if (!supabase) { setAuthError('Supabase is unavailable. Check the project configuration.'); return; }
     const referralCode = String(form.get('referralCode') || new URLSearchParams(window.location.search).get('ref') || '').trim().toUpperCase();
-    const registration = { email: String(form.get('email')), password, name: String(form.get('name')), phone, referralCode };
     setAccountLoading(true);
     setAuthError('');
     try {
+      if (referralCode) {
+        const eligibility = await validateReferralCode(supabase, referralCode);
+        if (!eligibility?.valid) {
+          setAuthError('That referral code could not be found. Check the code or remove it to continue.');
+          return;
+        }
+      }
+      const registration = { email: String(form.get('email')), password, name: String(form.get('name')), phone, referralCode };
       const { error } = await supabase.auth.signInWithOtp({
         email: registration.email,
         options: {
@@ -1720,7 +1728,7 @@ function App() {
       if (error) throw error;
       setPendingRegistration(registration);
       setAuthModal('confirm');
-      setConfirmationStatus('');
+      setConfirmationStatus('An eight-digit confirmation code was sent to your email.');
       notify('An eight-digit confirmation code was sent to your email.');
     } catch (error) { setAuthError(error.message || 'Unable to request confirmation.'); }
     finally { setAccountLoading(false); }
@@ -1738,6 +1746,19 @@ function App() {
       const { error: profileError } = await supabase.from('account_profiles').update({ email: pendingRegistration.email, full_name: pendingRegistration.name, phone: pendingRegistration.phone }).eq('user_id', data.user.id);
       if (profileError) throw profileError;
       let bonusMessage = 'Email confirmed. Your account has been created.';
+      let referralNotice = '';
+      let eligibilityReason = '';
+      try {
+        const { data, error: eligibilityError } = await supabase.rpc('get_my_referral_eligibility');
+        if (eligibilityError) throw eligibilityError;
+        eligibilityReason = data;
+        if (eligibilityReason === 'duplicate_phone') {
+          referralNotice = 'Your account is active, but the inviter was not credited because this phone number is already used on another account.';
+        }
+      } catch (error) {
+        console.error('Unable to load the new account referral status:', error);
+        referralNotice = 'Referral eligibility could not be checked. Contact support if you believe the referral was not counted.';
+      }
       const { data: bonusAward, error: bonusError } = await supabase.rpc('claim_registration_bonus');
       if (bonusError) {
         console.error('Unable to claim registration bonus:', bonusError);
@@ -1749,6 +1770,10 @@ function App() {
       } else if (bonusAward?.eligible) {
         bonusMessage = 'Email confirmed. The registration bonus has already been claimed for this account.';
       }
+      if (referralNotice === '' && eligibilityReason === 'invalid_phone') {
+        referralNotice = 'Your account is active, but the referral could not be credited because its phone number was missing or invalid.';
+      }
+      if (referralNotice) bonusMessage += ` ${referralNotice}`;
       await loadAccount(data.user);
       setAuthModal('');
       setPendingRegistration(null);
@@ -2151,15 +2176,19 @@ function App() {
     let active = true;
     setReferralLoading(true);
     setReferralError('');
+    setReferralEntries([]);
+    setReferralCounts({ verified: 0, pending: 0, ineligible: 0 });
+    setReferralHistory([]);
     fetchReferralLeaderboard(supabase, account.userId)
-      .then(({ entries, verifiedCount, pendingCount }) => {
+      .then(({ entries, verifiedCount, pendingCount, ineligibleCount, history }) => {
         if (!active) return;
         setReferralEntries(entries);
-        setReferralCounts({ verified: verifiedCount, pending: pendingCount });
+        setReferralCounts({ verified: verifiedCount, pending: pendingCount, ineligible: ineligibleCount });
+        setReferralHistory(history);
       })
       .catch((error) => {
         console.error('Failed to load referral leaderboard:', error);
-        if (active) setReferralError('Referral leaderboard could not be loaded. Please try again later.');
+        if (active) setReferralError('Referral details could not be loaded. Please try again later.');
       })
       .finally(() => {
         if (active) setReferralLoading(false);
@@ -2751,7 +2780,7 @@ function App() {
       })()}
     </section>}
 
-    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} referralEntries={referralEntries} referralCounts={referralCounts} referralLoading={referralLoading} referralError={referralError} referralCopyStatus={referralCopyStatus} copyReferralLink={copyReferralLink} />}
+    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} referralEntries={referralEntries} referralCounts={referralCounts} referralHistory={referralHistory} referralLoading={referralLoading} referralError={referralError} referralCopyStatus={referralCopyStatus} copyReferralLink={copyReferralLink} />}
 
     {page === 'faq' && <section className="info-page">
       <div className="info-page__hero">
@@ -3129,7 +3158,7 @@ function App() {
             <input id="join-mobile" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0712 345 678" required />
             <label htmlFor="join-referral-code">Referral code (optional)</label>
             <input id="join-referral-code" name="referralCode" type="text" autoCapitalize="characters" autoComplete="off" maxLength="64" placeholder="e.g. AMINA-7F2B1C" defaultValue={new URLSearchParams(window.location.search).get('ref') || ''} />
-            <p className="join-referral-hint">Enter the code shared by the person who invited you. It fills automatically from their referral link.</p>
+            <p className="join-referral-hint">Enter the code shared by the person who invited you. It fills automatically from their referral link. Registration is allowed if this phone was used before, but it will not earn referral credit.</p>
             <label htmlFor="join-password">Password</label>
             <input id="join-password" name="password" type="password" autoComplete="new-password" minLength="8" required />
             <label htmlFor="join-password-confirm">Confirm password</label>
@@ -3275,7 +3304,7 @@ function providerDayOf(value) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
-function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage, referralEntries, referralCounts, referralLoading, referralError, referralCopyStatus, copyReferralLink }) {
+function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage, referralEntries, referralCounts, referralHistory, referralLoading, referralError, referralCopyStatus, copyReferralLink }) {
   const transactions = getPlayerTransactionHistory(rawTransactions);
   const [legStatuses, setLegStatuses] = useState({});
   const [refreshWarning, setRefreshWarning] = useState('');
@@ -3429,11 +3458,22 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
       return <FragmentRow key={bet.id}><tr><td data-label="Date">{bet.date}</td><td data-label="Market">{bet.market}</td><td data-label="Selections">{selections.length} selection{selections.length === 1 ? '' : 's'} <button className="bet-history-expand" type="button" aria-expanded={expanded} onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}>{expanded ? 'Hide' : 'View'}</button></td><td data-label="Stake">{kes(bet.stake)}{bet.bonus_stake > 0 && <small className="bet-history-bonus-tag">Bonus-funded</small>}</td><td data-label="Status"><span className={`bet-history-status ${bet.status === 'Won' ? 'is-won' : bet.status === 'Lost' ? 'is-lost' : bet.status === 'Cancelled' ? 'is-cancelled' : 'is-pending'}`}>{bet.status || 'Unknown'}</span></td><td data-label="Action">{bet.status === 'Pending' ? <button className="bet-history-delete" type="button" disabled={fixtureStarted} title={fixtureStarted ? 'At least one fixture has started; this bet cannot be deleted.' : undefined} onClick={() => deletePendingBet(bet)}>{fixtureStarted ? 'Locked' : 'Delete'}</button> : '—'}</td></tr>{expanded && <tr className="bet-history-details-row"><td className="bet-history-details-cell" colSpan="6"><div className="bet-history-summary"><div className="bet-history-summary__item"><span>Total odds</span><strong>{selections.reduce((total, item) => total * (Number(item.odds) || 1), 1).toFixed(2)}</strong></div><div className="bet-history-summary__item"><span>Total stake</span><strong>{kes(bet.stake)}</strong></div></div><div className="bet-history-selections">{selections.map((selection,index) => <div className="bet-history-selection" key={index}>{selection.home_team && <strong className="bet-history-selection__fixture">{selection.home_team} vs {selection.away_team}</strong>}{selection.market && <span className="bet-history-selection__market">{selection.market}</span>}<span className="bet-history-selection__pick">{selection.selection || selection.outcome_key || 'Selection unavailable'}{Number(selection.odds) > 0 ? ` @ ${Number(selection.odds).toFixed(2)}` : ''}</span><div className="bet-history-selection__meta"><span className="bet-history-selection__time">Kickoff · {formatStartTime(selection.start_time)}</span><span className="bet-history-selection__status">{legStatuses[`${bet.id}:${index}`] || (bet.status === 'Pending' ? 'Checking live/full-time result…' : `${bet.status} · ${bet.result || 'Result unavailable'}`)}</span></div></div>)}</div>{refreshWarning && <p className="bet-history-refresh-warning" role="status">{refreshWarning}</p>}</td></tr>}</FragmentRow>;
     }) : <tr><td colSpan="6">{normalBets.length ? `No ${betFilter.toLowerCase()} bets.` : 'No bets yet.'}</td></tr>}</tbody></table></div><Pagination page={accountPage} count={filteredBets.length} onChange={setAccountPage} label="Bet history pages" /></div></div>}
     {accountTab === 'profile' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">PROFILE</p><h3>Account details</h3><form className="account-form" onSubmit={saveProfile}><label htmlFor="profile-name">Full name</label><input id="profile-name" name="name" type="text" defaultValue={account.name || ''} required /><label htmlFor="profile-email">Email address</label><input id="profile-email" name="email" type="email" defaultValue={account.email || ''} required /><label htmlFor="profile-phone">Registered mobile number</label><input id="profile-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={account.phone || ''} placeholder="0712 345 678" required /><button className="button button--primary" type="submit">Save profile</button></form></div></div>}
-    {accountTab === 'referrals' && <ReferralPanel account={account} entries={referralEntries} counts={referralCounts} loading={referralLoading} error={referralError} copyStatus={referralCopyStatus} onCopy={copyReferralLink} />}
+    {accountTab === 'referrals' && <ReferralPanel account={account} entries={referralEntries} counts={referralCounts} history={referralHistory} loading={referralLoading} error={referralError} copyStatus={referralCopyStatus} onCopy={copyReferralLink} />}
   </section>;
 }
 
-function ReferralPanel({ account, entries, counts, loading, error, copyStatus, onCopy }) {
+function ReferralPanel({ account, entries, counts, history, loading, error, copyStatus, onCopy }) {
+  const referralLink = account.referralCode
+    ? `${window.location.origin}/?ref=${encodeURIComponent(account.referralCode)}`
+    : '';
+  const shareText = `Join Vyrobet with my referral link: ${referralLink} Register and verify your email so I can earn KSh 10.`;
+  const shareUrl = encodeURIComponent(shareText);
+  const formatReferralDate = (value) => {
+    const date = new Date(value || '');
+    return Number.isFinite(date.getTime())
+      ? date.toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', dateStyle: 'medium', timeStyle: 'short' })
+      : '—';
+  };
   return <div className="account-panel">
     <section className="referral-section referral-section--account" aria-labelledby="referral-title">
       <div className="leaderboard-heading">
@@ -3456,15 +3496,44 @@ function ReferralPanel({ account, entries, counts, loading, error, copyStatus, o
         {account.referralCode ? <>
           <p className="referral-code-label">Your referral code: <strong>{account.referralCode}</strong></p>
           <div className="referral-link-row">
-            <input aria-label="Your referral link" readOnly value={`${window.location.origin}/?ref=${encodeURIComponent(account.referralCode)}`} onFocus={(event) => event.target.select()} />
+            <input aria-label="Your referral link" readOnly value={referralLink} onFocus={(event) => event.target.select()} />
             <button className="button button--primary" type="button" onClick={onCopy}>Copy link</button>
+          </div>
+          <div className="referral-share-actions">
+            <a className="button button--secondary" href={`https://wa.me/?text=${shareUrl}`} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+            <a className="button button--secondary" href={`sms:?body=${shareUrl}`}>Share by SMS</a>
           </div>
           <p className="referral-copy-status" role="status" aria-live="polite">{copyStatus}</p>
         </> : <p className="referral-error" role="status">Your invite link is not available. Refresh your account or contact support.</p>}
         <div className="referral-stats">
           <div><strong>{counts.verified}</strong><span>Verified referrals</span></div>
           <div><strong>{counts.pending}</strong><span>Awaiting email verification</span></div>
+          <div><strong>{counts.ineligible}</strong><span>Not eligible</span></div>
         </div>
+      </div>
+      <div className="referral-history">
+        <div className="referral-leaderboard__heading">
+          <div><p className="eyebrow eyebrow--small">YOUR INVITES</p><h3>Recent referral activity</h3></div>
+          <span>Last 30 referrals</span>
+        </div>
+        {loading ? <p className="referral-empty" role="status">Loading referral history…</p>
+          : error ? <p className="referral-error" role="alert">{error}</p>
+            : history.length ? <div className="referral-history__list">
+              {history.map((item) => {
+                const ineligible = Boolean(item.eligibility_reason);
+                const status = ineligible ? 'Not eligible' : item.status === 'verified' ? 'Verified' : 'Awaiting verification';
+                const reward = ineligible ? 'No reward' : item.status === 'verified' ? kes(item.reward_amount) : `${kes(item.reward_amount)} pending`;
+                return <article className="referral-history__row" key={item.id}>
+                  <div><strong>Referral</strong><small>{formatReferralDate(item.verified_at || item.created_at)} EAT</small></div>
+                  <div className="referral-history__status">
+                    <strong>{status}</strong>
+                    {item.eligibility_reason === 'duplicate_phone' && <small>Phone number already belongs to an account</small>}
+                    {item.eligibility_reason === 'invalid_phone' && <small>Phone number could not be verified</small>}
+                  </div>
+                  <strong className={ineligible ? 'is-ineligible' : ''}>{reward}</strong>
+                </article>;
+              })}
+            </div> : <p className="referral-empty">No referrals yet. Share your invite link to get started.</p>}
       </div>
       <div className="referral-leaderboard">
         <div className="referral-leaderboard__heading">
@@ -3482,7 +3551,7 @@ function ReferralPanel({ account, entries, counts, loading, error, copyStatus, o
                 <strong>{Number(entry.prize_amount) ? kes(entry.prize_amount) : '—'}</strong>
               </div>)}
             </div> : <p className="referral-empty">No verified referrals yet this week. Share your link to get on the leaderboard.</p>}
-        <p className="referral-note">The leaderboard runs Monday to Sunday. Referred accounts count after email verification. Weekly prizes are credited after the week closes.</p>
+        <p className="referral-note">Each week runs Monday 00:00 through Sunday 23:59 EAT. Referred accounts count after email verification. If counts tie, the user whose last counted signup was verified earlier ranks higher; any remaining tie uses a fixed account-ID order. The KSh 750 / 450 / 300 prizes are credited after settlement, scheduled for Monday at 03:30 EAT.</p>
       </div>
     </section>
   </div>;

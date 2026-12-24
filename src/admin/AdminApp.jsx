@@ -18,7 +18,7 @@ const LEAGUES = [
 const NAV_ITEMS = [
   ['overview', '⌂', 'Overview'], ['sports', '◉', 'Sports feed'], ['users', '♙', 'Users'],
   ['deposits', '↓', 'Deposits'], ['withdrawals', '↑', 'Withdrawals'], ['bets', '▤', 'Bets placed'],
-  ['vyro-league', '◆', 'Vyro League'], ['jackpots', '★', 'Jackpots'], ['casino', '♠', 'Casino'],
+  ['referrals', '♧', 'Referrals'], ['vyro-league', '◆', 'Vyro League'], ['jackpots', '★', 'Jackpots'], ['casino', '♠', 'Casino'],
   ['promotions', '◇', 'Promotions'], ['settings', '⚙', 'Settings'],
 ];
 const BET_CATEGORIES = ['All', 'Sportsbook', 'Virtuals', 'SRL', 'Jackpots'];
@@ -68,6 +68,13 @@ function formatDate(value) {
   const date = new Date(value || '');
   return Number.isFinite(date.getTime())
     ? date.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+    : '—';
+}
+
+function formatReferralDate(value) {
+  const date = new Date(value || '');
+  return Number.isFinite(date.getTime())
+    ? date.toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', dateStyle: 'short', timeStyle: 'short' })
     : '—';
 }
 
@@ -164,8 +171,13 @@ export default function AdminApp() {
   const [toast, setToast] = useState('');
   const [records, setRecords] = useState({ profiles: [], transactions: [], bets: [], depositClaims: [] });
   const [recordsLoading, setRecordsLoading] = useState(false);
+  const [referralRecords, setReferralRecords] = useState([]);
+  const [referralAwards, setReferralAwards] = useState([]);
+  const [referralDataLoading, setReferralDataLoading] = useState(false);
+  const [referralDataError, setReferralDataError] = useState('');
+  const [referralFilter, setReferralFilter] = useState('all');
   const [userSearch, setUserSearch] = useState('');
-  const [pages, setPages] = useState({ users: 1, deposits: 1, depositReports: 1, withdrawals: 1, bets: 1 });
+  const [pages, setPages] = useState({ users: 1, deposits: 1, depositReports: 1, withdrawals: 1, bets: 1, referrals: 1, referralAwards: 1 });
   const [betCategory, setBetCategory] = useState('All');
   const [jackpotTab, setJackpotTab] = useState('daily');
   const [provider, setProvider] = useState({ status: 'Checking…', sports: '—', fixtures: '—', lastCheck: '—', count: '—' });
@@ -223,12 +235,32 @@ export default function AdminApp() {
         loadAdminRows('deposit_reconciliation_claims', 'created_at', 'id'),
       ]);
       setRecords({ profiles, transactions, bets, depositClaims });
-      setPages({ users: 1, deposits: 1, depositReports: 1, withdrawals: 1, bets: 1 });
+      setPages((current) => ({ ...current, users: 1, deposits: 1, depositReports: 1, withdrawals: 1, bets: 1 }));
     } catch (error) {
       console.error('Unable to load admin records:', error);
       notify(error.message || 'Unable to load Supabase admin records.');
     } finally { setRecordsLoading(false); }
   }, [supabase, adminReady, adminUser, loadAdminRows, notify]);
+
+  const loadReferralData = useCallback(async () => {
+    if (!supabase || !adminReady || !adminUser) return;
+    setReferralDataLoading(true);
+    setReferralDataError('');
+    try {
+      const [referrals, awards, profiles] = await Promise.all([
+        loadAdminRows('referrals', 'created_at', 'id'),
+        loadAdminRows('weekly_referral_awards', 'week_start', 'id'),
+        loadAdminRows('account_profiles', 'updated_at', 'user_id'),
+      ]);
+      setReferralRecords(referrals);
+      setReferralAwards(awards);
+      setRecords((current) => ({ ...current, profiles }));
+      setPages((current) => ({ ...current, referrals: 1, referralAwards: 1 }));
+    } catch (error) {
+      console.error('Unable to load admin referral report:', error);
+      setReferralDataError(error.message || 'Unable to load referral reporting. Apply the latest referral migration and try again.');
+    } finally { setReferralDataLoading(false); }
+  }, [supabase, adminReady, adminUser, loadAdminRows]);
 
   const loadSupabaseSettings = useCallback(async () => {
     if (!supabase || !adminReady || editVersion.current > 0) return;
@@ -634,6 +666,7 @@ export default function AdminApp() {
     setSection(nextSection);
     setSidebarOpen(false);
     if (['users', 'deposits', 'withdrawals', 'bets'].includes(nextSection)) loadRecords();
+    if (nextSection === 'referrals') loadReferralData();
   };
 
   const saveJackpot = async (type) => {
@@ -682,6 +715,10 @@ export default function AdminApp() {
   const withdrawalPage = pageOf(withdrawals, pages.withdrawals);
   const matchingBets = records.bets.filter((bet) => betCategory === 'All' || (bet.category || 'Sportsbook') === betCategory);
   const betsPage = pageOf(matchingBets, pages.bets);
+  const matchingReferralRecords = referralRecords.filter((referral) => referralFilter === 'all'
+    || (referralFilter === 'ineligible' ? Boolean(referral.eligibility_reason) : referral.status === referralFilter));
+  const referralPage = pageOf(matchingReferralRecords, pages.referrals);
+  const referralAwardPage = pageOf(referralAwards, pages.referralAwards);
   const profileMap = useMemo(() => new Map(records.profiles.map((profile) => [profile.user_id, profile])), [records.profiles]);
   const userManagementSchemaReady = records.profiles.every((profile) => typeof profile.is_active === 'boolean');
   const totalAmount = (items) => items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
@@ -770,6 +807,36 @@ export default function AdminApp() {
       </td><td className="admin-bet-selection"><span className="admin-bet-summary" title={String(bet.selection || '')}>{firstSelection}{remaining > 0 ? ` + ${remaining} more` : ''}</span></td>
       <td>{formatMoney(bet.stake)}{Number(bet.bonus_stake) > 0 && <small className="admin-bet-bonus">Bonus-funded {formatMoney(bet.bonus_stake)}</small>}</td><td><span className="admin-table__status">{bet.status || '—'}</span></td></tr>;
   });
+  const referralRows = referralPage.items.map((referral) => {
+    const referrer = profileMap.get(referral.referrer_id);
+    const referred = profileMap.get(referral.referred_user_id);
+    const ineligible = Boolean(referral.eligibility_reason);
+    const status = ineligible ? 'Ineligible' : referral.status === 'verified' ? 'Verified' : 'Pending';
+    const statusClass = ineligible ? 'is-inactive' : referral.status === 'verified' ? 'is-active' : '';
+    const reason = referral.eligibility_reason === 'duplicate_phone'
+      ? 'Phone already registered'
+      : referral.eligibility_reason === 'invalid_phone' ? 'Invalid or missing phone' : '—';
+    return <tr key={referral.id}>
+      <td>{formatReferralDate(referral.created_at)}</td>
+      <td>{referrer?.full_name || referrer?.email || referral.referrer_id}<small>{referrer?.email || ''}</small></td>
+      <td>{referred?.full_name || referred?.email || referral.referred_user_id}<small>{referred?.email || ''}</small></td>
+      <td>{referral.referral_code}</td>
+      <td><span className={`admin-table__status ${statusClass}`.trim()}>{status}</span><small>{reason}</small></td>
+      <td>{referral.verified_at ? formatReferralDate(referral.verified_at) : '—'}</td>
+      <td>{ineligible ? '—' : formatMoney(referral.reward_amount)}</td>
+    </tr>;
+  });
+  const referralAwardRows = referralAwardPage.items.map((award) => {
+    const winner = profileMap.get(award.user_id);
+    return <tr key={award.id}>
+      <td>{award.week_start} EAT</td>
+      <td>#{award.rank}</td>
+      <td>{winner?.full_name || winner?.email || award.user_id}<small>{winner?.email || ''}</small></td>
+      <td>{award.referral_count}</td>
+      <td>{formatMoney(award.prize_amount)}</td>
+      <td>{formatReferralDate(award.awarded_at)}</td>
+    </tr>;
+  });
 
   const renderJackpot = (type) => {
     const item = state[type];
@@ -851,6 +918,33 @@ export default function AdminApp() {
             <p><span>★</span><strong>Jackpot details</strong><small>Daily and weekly rules configured</small></p>
             <p><span>◉</span><strong>Sports provider</strong><small>Odibets fixture feed connected</small></p>
           </div></article>
+        </div>
+      </section>}
+
+      {section === 'referrals' && <section className="admin-section">
+        <SectionHeading eyebrow="REWARDS OVERSIGHT" title="Referral report" detail="Read-only view of referral eligibility and settled weekly prizes. Invitee contact details are limited to this admin view.">
+          <button className="admin-button admin-button--quiet" type="button" disabled={referralDataLoading} onClick={loadReferralData}>{referralDataLoading ? 'Refreshing…' : 'Refresh report'}</button>
+        </SectionHeading>
+        <div className="admin-metrics">
+          <Metric icon="♧" label="Referral records" value={referralRecords.length.toLocaleString()} detail="All recorded invites" />
+          <Metric icon="✓" label="Verified" value={referralRecords.filter((item) => item.status === 'verified' && !item.eligibility_reason).length.toLocaleString()} detail="Eligible signups" />
+          <Metric icon="!" label="Not eligible" value={referralRecords.filter((item) => Boolean(item.eligibility_reason)).length.toLocaleString()} detail="Includes duplicate phones" />
+          <Metric icon="K" label="Weekly prizes" value={formatMoney(referralAwards.reduce((sum, item) => sum + Number(item.prize_amount || 0), 0))} detail={`${referralAwards.length} awards recorded`} />
+        </div>
+        {referralDataError && <p className="admin-error" role="alert">{referralDataError}</p>}
+        <div className="admin-card">
+          <CardHeading eyebrow="REFERRAL ELIGIBILITY" title={`${matchingReferralRecords.length.toLocaleString()} referrals`}>
+            <select className="admin-search" aria-label="Filter referrals by status" value={referralFilter} onChange={(event) => { setReferralFilter(event.target.value); setPages((current) => ({ ...current, referrals: 1 })); }}>
+              <option value="all">All statuses</option><option value="pending">Pending</option><option value="verified">Verified</option><option value="ineligible">Ineligible</option>
+            </select>
+          </CardHeading>
+          <DataTable tableClassName="admin-table--referrals" headers={['Joined', 'Referrer', 'Referred account', 'Code', 'Eligibility', 'Verified', 'Reward']} empty={referralDataLoading ? 'Loading referral records…' : referralDataError ? 'Referral report is unavailable.' : 'No referral records.'}>{referralRows}</DataTable>
+          <Pagination page={referralPage} label="Referral report pages" onChange={(referrals) => setPages((current) => ({ ...current, referrals }))} />
+        </div>
+        <div className="admin-card">
+          <CardHeading eyebrow="WEEKLY SETTLEMENT HISTORY" title="Top-three prize awards" />
+          <DataTable headers={['Week starting', 'Rank', 'Winner', 'Verified referrals', 'Prize', 'Awarded']} empty={referralDataLoading ? 'Loading weekly awards…' : referralDataError ? 'Weekly award report is unavailable.' : 'No weekly prizes have been awarded yet.'}>{referralAwardRows}</DataTable>
+          <Pagination page={referralAwardPage} label="Weekly prize pages" onChange={(referralAwardsPage) => setPages((current) => ({ ...current, referralAwards: referralAwardsPage }))} />
         </div>
       </section>}
 
