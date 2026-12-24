@@ -478,6 +478,18 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .promotion-card__title { overflow: hidden; margin: 0 0 6px; font: 600 13px var(--display); text-overflow: ellipsis; white-space: nowrap; }
 .promotion-card__description { min-height: 32px; margin: 0; padding: 8px 9px; border-left: 2px solid rgba(194, 57, 255, .55); border-radius: 0 6px 6px 0; background: linear-gradient(100deg, rgba(194, 57, 255, .08), rgba(79, 124, 255, .035)); color: #c0b5cd; font-size: 10px; line-height: 1.5; }
 .promotion-card__button { width: 100%; min-height: 33px; margin-top: 12px; font-size: 10px; text-decoration: none; }
+.promotion-detail__card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 900px; margin: 0 auto; overflow: hidden; border: 1px solid #3a2b4d; border-radius: 12px; background: #171220; }
+.promotion-detail__card .promotion-card__image { display: flex; min-height: 240px; align-items: center; justify-content: center; }
+.promotion-detail__card .promotion-card__image img { width: 100%; height: 100%; object-fit: contain; }
+.promotion-detail__card .promotion-card__content { display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: clamp(18px, 4vw, 36px); }
+.promotion-detail__card .promotion-card__description { min-height: auto; font-size: 13px; }
+.promotion-detail__card .promotion-card__button { margin-top: 0; font-size: 12px; }
+.promotion-detail__back { align-self: center; border: 0; background: none; color: #c0b5cd; cursor: pointer; font: inherit; font-size: 11px; }
+.promotion-detail__back:hover { color: #fff; }
+@media (max-width: 680px) {
+  .promotion-detail__card { grid-template-columns: minmax(0, 1fr); }
+  .promotion-detail__card .promotion-card__image { min-height: 180px; }
+}
 
 .casino-section { max-width: 1260px; margin: 0 auto; padding: 32px 5.5% 65px; }
 .casino-banner { min-height: 205px; display: flex; justify-content: space-between; align-items: center; overflow: hidden; padding: 35px 48px; border: 1px solid #49345f; border-radius: 11px; background: radial-gradient(ellipse at 84% 45%, #38215b, #252047 32%, #1a1526 65%, #171220); }
@@ -542,7 +554,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
 .casino-panel-heading h3 { margin: 0; font: 600 16px var(--display); letter-spacing: -.025em; }
 .casino-panel-count { color: #a99bb5; font-size: 9px; white-space: nowrap; }
 .casino-integration-copy { margin: 11px 0 14px; color: #aa9fb5; font-size: 10px; line-height: 1.55; }
-.casino-game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 9px; }
+.casino-game-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
 .casino-game-skeleton { aspect-ratio: .82; border: 1px solid #30253d; border-radius: 8px; }
 .casino-retry-button { min-height: 40px; margin-bottom: 14px; }
 .casino-retry-button[hidden] { display: none; }
@@ -1219,7 +1231,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
   .header-account-balance { display: inline-flex; min-height: 40px; padding: 4px 7px; border-color: #49345f; border-radius: 8px; background: #1a1424; }
   .header-account-balance small { display: none; }
   .bet-slip-open { padding: 0 9px !important; }
-  .bet-slip-modal { position: fixed; inset: env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom)) 0; width: 100%; max-width: none; max-height: none; margin: 0; padding-bottom: 0; border-radius: 0; overflow-y: auto; }
+  .bet-slip-modal { position: fixed; inset: env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom)) 0; width: 100%; height: auto; max-width: none; max-height: none; margin: 0; padding-bottom: 0; border-radius: 0; overflow-y: auto; }
   .wallet-modal, .policy-modal { position: fixed; inset: auto 0 calc(76px + env(safe-area-inset-bottom)) 0; width: 100%; max-width: none; max-height: calc(100dvh - env(safe-area-inset-top) - 76px - env(safe-area-inset-bottom)); margin: 0; padding-bottom: 0; border-radius: 16px 16px 0 0; }
   .bet-slip-modal__panel { padding: 16px 16px 20px; display: flex; flex-direction: column; min-height: 100%; }
   .bet-slip-modal .bet-slip { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -1397,6 +1409,7 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
   .casino-section .casino-toolbar h2 { font-size: 30px; }
   .casino-section .casino-toolbar .casino-api-status { align-self: flex-start; }
   .casino-integration-grid { grid-template-columns: minmax(0, 1fr); }
+  .casino-game-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .casino-library-panel, .casino-launch-panel { padding: 14px; }
   .casino-game-frame { min-height: 220px; }
   .casino-game-frame.is-active { min-height: 420px; }

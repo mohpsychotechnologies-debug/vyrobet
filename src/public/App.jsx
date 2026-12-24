@@ -33,12 +33,69 @@ const PAGE_PATHS = {
   about: '/about',
   legal: '/terms-and-conditions',
 };
+const AUTH_PATHS = { signin: '/log-in', join: '/join-now' };
+const PROMOTIONS = [
+  {
+    slug: 'refer-and-earn',
+    style: 'referral',
+    poster: '/promotions/refer-and-earn.png',
+    title: 'Refer & Win',
+    description: 'Earn KSh 10 for each friend who verifies their email. Weekly top three share KSh 1,500.',
+    action: 'Open Refer & Win',
+    destination: 'refer-and-win',
+  },
+  {
+    slug: 'weekly-jackpot',
+    style: 'weekly-jackpot',
+    poster: '/promotions/weekly-jackpot.png',
+    title: 'Weekly Jackpot',
+    description: 'Make predictions in the weekly jackpot round. Check the jackpot page for current prizes and entry details.',
+    action: 'View weekly jackpot',
+    destination: 'weekly-jackpot',
+  },
+  {
+    slug: 'daily-jackpot',
+    style: 'daily-jackpot',
+    poster: '/promotions/daily-jackpot.png',
+    title: 'Daily Jackpot',
+    description: 'Make predictions in the daily jackpot round. Check the jackpot page for current prizes and entry details.',
+    action: 'View daily jackpot',
+    destination: 'daily-jackpot',
+  },
+  {
+    slug: 'deposit-99-spins',
+    style: 'casino',
+    poster: '/promotions/deposit-99-spins.png',
+    title: 'Deposit KSh 99, get 20 spins',
+    description: 'Reward crediting is not available yet.',
+    action: 'Open deposit',
+    destination: 'deposit',
+  },
+  {
+    slug: 'download-app-spins',
+    style: 'responsible',
+    poster: '/promotions/download-app-spins.png',
+    title: 'Download the app, unlock 10 spins',
+    description: 'This offer is not available yet.',
+    action: 'Get the app',
+    destination: 'app',
+  },
+  {
+    slug: 'registration-bonus',
+    style: 'sports',
+    poster: '/promotions/registration-bonus.png',
+    title: 'Register an account and get KSh 20',
+    description: 'KSh 20 sportsbook bonus after email confirmation. See Terms & Conditions.',
+    action: 'Join now',
+    destination: 'join',
+  },
+];
 const PATH_PAGES = new Map([
   ['/', 'sports'],
   ...Object.entries(PAGE_PATHS).map(([page, path]) => [path, page]),
 ]);
 const PAGE_TITLES = {
-  sports: 'Sports',
+  sports: 'Online Sports And Casino Betting',
   live: 'Live Betting',
   casino: 'Casino',
   'vyro-league': 'Vyro League',
@@ -52,7 +109,20 @@ const PAGE_TITLES = {
   about: 'About VyroBet',
   legal: 'Terms & Conditions',
 };
-const resolvePageFromPath = (pathname) => PATH_PAGES.get(pathname.replace(/\/+$/, '') || '/') || null;
+const normalizePath = (pathname) => pathname.replace(/\/+$/, '') || '/';
+const resolveAuthModalFromPath = (pathname) => (
+  Object.entries(AUTH_PATHS).find(([, path]) => path === normalizePath(pathname))?.[0] || ''
+);
+const resolvePromotionFromPath = (pathname) => {
+  const path = normalizePath(pathname);
+  return PROMOTIONS.find((promotion) => `/promotions/${promotion.slug}` === path) || null;
+};
+const resolvePageFromPath = (pathname) => {
+  const path = normalizePath(pathname);
+  if (resolveAuthModalFromPath(path)) return 'sports';
+  if (resolvePromotionFromPath(path)) return 'promotion-detail';
+  return PATH_PAGES.get(path) || null;
+};
 const RESULTS_URL = '/api/results';
 const PAGE_SIZE = 15; // Reduced from 20 for faster initial render
 const HISTORY_CACHE_TTL = { live: 30000, results: 60000 };
@@ -510,6 +580,7 @@ function Pagination({ page, count, onChange, label = 'Pages' }) {
 
 function App() {
   const [page, setPage] = useState(() => resolvePageFromPath(window.location.pathname) || 'sports');
+  const [promotionSlug, setPromotionSlug] = useState(() => resolvePromotionFromPath(window.location.pathname)?.slug || '');
   const [navOpen, setNavOpen] = useState(false);
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [toast, setToast] = useState('');
@@ -521,7 +592,28 @@ function App() {
   }, []);
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
-  const [authModal, setAuthModal] = useState('');
+  const [authModal, setAuthModalState] = useState(() => resolveAuthModalFromPath(window.location.pathname));
+  const authReturnPathRef = useRef(window.history.state?.authReturnPath || null);
+  const setAuthModal = (next) => {
+    const authPath = AUTH_PATHS[next];
+    const currentPath = normalizePath(window.location.pathname);
+    if (authPath) {
+      if (!resolveAuthModalFromPath(currentPath)) {
+        authReturnPathRef.current = currentPath;
+        window.history.pushState({ authModal: next, authReturnPath: currentPath }, '', authPath);
+      } else if (currentPath !== authPath) {
+        const returnPath = authReturnPathRef.current || window.history.state?.authReturnPath || null;
+        authReturnPathRef.current = returnPath;
+        window.history.replaceState({ authModal: next, authReturnPath: returnPath }, '', authPath);
+      }
+    } else if (next === '' && resolveAuthModalFromPath(currentPath)) {
+      const returnPath = authReturnPathRef.current || window.history.state?.authReturnPath;
+      authReturnPathRef.current = null;
+      if (returnPath) window.history.back();
+      else window.history.replaceState({ page: 'sports' }, '', '/');
+    }
+    setAuthModalState(next);
+  };
   const [policyModal, setPolicyModal] = useState('');
   const [walletModal, setWalletModal] = useState('');
   const [slipModal, setSlipModal] = useState(false);
@@ -1008,6 +1100,7 @@ function App() {
       else if (pushHistory) window.history.pushState({ page: next }, '', nextPath);
     }
     setPage(next);
+    if (next !== 'promotion-detail') setPromotionSlug('');
     if (next === 'legal') {
       setLegalCategory(nextLegalCategory);
       setLegalOpen(null);
@@ -1023,23 +1116,62 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openPromotion = (slug, { pushHistory = true, replaceHistory = false } = {}) => {
+    const promotion = PROMOTIONS.find((item) => item.slug === slug);
+    if (!promotion) {
+      notify('That promotion could not be found.');
+      return;
+    }
+    const path = `/promotions/${promotion.slug}`;
+    if (window.location.pathname !== path) {
+      if (replaceHistory) window.history.replaceState({ page: 'promotion-detail', promotionSlug: slug }, '', path);
+      else if (pushHistory) window.history.pushState({ page: 'promotion-detail', promotionSlug: slug }, '', path);
+    }
+    setPromotionSlug(slug);
+    openPage('promotion-detail', { pushHistory: false });
+  };
+
   const openPageRef = useRef(openPage);
   openPageRef.current = openPage;
 
   useEffect(() => {
     const handlePopState = () => {
-      const next = resolvePageFromPath(window.location.pathname);
+      const currentPath = normalizePath(window.location.pathname);
+      const authRoute = resolveAuthModalFromPath(currentPath);
+      if (authRoute) {
+        authReturnPathRef.current = window.history.state?.authReturnPath || null;
+        setAuthModalState(authRoute);
+        return;
+      }
+      authReturnPathRef.current = null;
+      setAuthModalState('');
+      const next = resolvePageFromPath(currentPath);
+      const promotion = resolvePromotionFromPath(currentPath);
+      setPromotionSlug(promotion?.slug || '');
       if (next === 'account' && !account.signedIn) {
-        setAuthModal('signin');
-        openPageRef.current('sports', { pushHistory: false, replaceHistory: true });
+        window.history.replaceState({ authModal: 'signin' }, '', AUTH_PATHS.signin);
+        setAuthModalState('signin');
+        setPage('sports');
         return;
       }
       openPageRef.current(next || 'sports', { pushHistory: false, replaceHistory: !next });
     };
-    const currentPage = resolvePageFromPath(window.location.pathname);
-    if (!currentPage) {
+    const currentPath = normalizePath(window.location.pathname);
+    const currentPage = resolvePageFromPath(currentPath);
+    const authRoute = resolveAuthModalFromPath(currentPath);
+    const promotion = resolvePromotionFromPath(currentPath);
+    if (authRoute) {
+      if (window.location.pathname !== currentPath) {
+        window.history.replaceState(window.history.state, '', currentPath);
+      }
+    } else if (promotion) {
+      setPromotionSlug(promotion.slug);
+      if (window.location.pathname !== currentPath) {
+        window.history.replaceState(window.history.state, '', currentPath);
+      }
+    } else if (!currentPage) {
       window.history.replaceState({ page: 'sports' }, '', PAGE_PATHS.sports);
-    } else if (window.location.pathname !== '/' && PAGE_PATHS[currentPage] !== window.location.pathname) {
+    } else if (currentPath !== '/' && PAGE_PATHS[currentPage] !== currentPath) {
       window.history.replaceState({ page: currentPage }, '', PAGE_PATHS[currentPage]);
     }
     window.addEventListener('popstate', handlePopState);
@@ -1047,11 +1179,20 @@ function App() {
   }, [account.signedIn]);
 
   useEffect(() => {
-    document.title = `VyroBet — ${PAGE_TITLES[page] || 'Sports'}`;
+    const authRoute = resolveAuthModalFromPath(window.location.pathname);
+    const promotion = PROMOTIONS.find((item) => item.slug === promotionSlug);
+    const title = authRoute === 'join'
+      ? 'Join Now'
+      : authRoute === 'signin'
+        ? 'Log In'
+        : page === 'promotion-detail'
+          ? promotion?.title || 'Promotion'
+          : PAGE_TITLES[page] || 'Sports';
+    document.title = `VyroBet — ${title}`;
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
     document.querySelector('link[rel="canonical"]')?.setAttribute('href', canonicalUrl);
     document.querySelector('meta[property="og:url"]')?.setAttribute('content', canonicalUrl);
-  }, [page]);
+  }, [page, promotionSlug, authModal]);
 
   const copyReferralLink = async () => {
     if (!account.referralCode) return;
@@ -1839,8 +1980,9 @@ function App() {
       const { data, error } = await supabase.auth.signInWithPassword({ email: form.get('email'), password: form.get('password') });
       if (error) throw error;
       await loadAccount(data.user);
-      setAuthModal('');
-      openPage('account', { skipAuthCheck: true });
+      authReturnPathRef.current = null;
+      setAuthModalState('');
+      openPage('account', { skipAuthCheck: true, replaceHistory: true });
       notify('Logged in with Supabase. Your account area is ready.');
     } catch (error) { setAuthError(error.message || 'Supabase authentication failed.'); }
     finally { setAccountLoading(false); }
@@ -1922,9 +2064,10 @@ function App() {
       }
       if (referralNotice) bonusMessage += ` ${referralNotice}`;
       await loadAccount(data.user);
-      setAuthModal('');
+      authReturnPathRef.current = null;
+      setAuthModalState('');
       setPendingRegistration(null);
-      openPage('account', { skipAuthCheck: true });
+      openPage('account', { skipAuthCheck: true, replaceHistory: true });
       notify(bonusMessage);
     } catch (error) { setConfirmationStatus(error.message || 'Unable to confirm the email code.'); }
     finally { setAccountLoading(false); }
@@ -2402,6 +2545,8 @@ function App() {
     return () => body.classList.remove('mobile-sports-scroll', 'mobile-live-scroll', 'has-mobile-slip', 'sports-menu-open');
   }, [page, picks.length, mobileSidebar, shouldShowSlip]);
 
+  const currentPromotion = PROMOTIONS.find((item) => item.slug === promotionSlug);
+
   return <>
     <div className="notice"><span className="notice__dot" aria-hidden="true" /> Sportsbook and Casino betting · M-Pesa wallet <a href="#responsible-play">Play responsibly</a></div>
     <header className="site-header">
@@ -2444,26 +2589,37 @@ function App() {
         <span className="promotions-featured-label">Featured offers</span>
       </div>
       <div className="promotions-grid">
-        {[
-          ['referral', '/promotions/refer-and-earn.png', 'Refer & Win', 'Earn KSh 10 for each friend who verifies their email. Weekly top three share KSh 1,500.', 'Open Refer & Win', 'refer-and-win'],
-          ['weekly-jackpot', '/promotions/weekly-jackpot.png', 'Weekly Jackpot', 'Make predictions in the weekly jackpot round. Check the jackpot page for current prizes and entry details.', 'View weekly jackpot', 'weekly-jackpot'],
-          ['daily-jackpot', '/promotions/daily-jackpot.png', 'Daily Jackpot', 'Make predictions in the daily jackpot round. Check the jackpot page for current prizes and entry details.', 'View daily jackpot', 'daily-jackpot'],
-          ['casino', '/promotions/deposit-99-spins.png', 'Deposit KSh 99, get 20 spins', 'Reward crediting is not available yet.', 'Open deposit', 'deposit'],
-          ['responsible', '/promotions/download-app-spins.png', 'Download the app, unlock 10 spins', 'This offer is not available yet.', 'Get the app', 'app'],
-          ['sports', '/promotions/registration-bonus.png', 'Register an account and get KSh 20', 'KSh 20 sportsbook bonus after email confirmation. See Terms & Conditions.', 'Join now', 'join'],
-        ].map(([style, poster, title, copy, action, destination]) => (
-          <article className="promotion-card" key={style}>
-            <div className={`promotion-card__image promotion-card__image--${style} promotion-card__image--poster`}>
-              <img src={poster} alt="" loading="lazy" decoding="async" />
+        {PROMOTIONS.map((promotion) => (
+          <article className="promotion-card" key={promotion.slug}>
+            <div className={`promotion-card__image promotion-card__image--${promotion.style} promotion-card__image--poster`}>
+              <img src={promotion.poster} alt="" loading="lazy" decoding="async" />
             </div>
             <div className="promotion-card__content">
-              <h3 className="promotion-card__title">{title}</h3>
-              <p className="promotion-card__description">{copy}</p>
-              <button className="button button--primary promotion-card__button" type="button" onClick={() => goTo(destination)}>{action}</button>
+              <h3 className="promotion-card__title">{promotion.title}</h3>
+              <p className="promotion-card__description">{promotion.description}</p>
+              <button className="button button--primary promotion-card__button" type="button" onClick={() => openPromotion(promotion.slug)}>View details</button>
             </div>
           </article>
         ))}
       </div>
+    </section>}
+
+    {page === 'promotion-detail' && currentPromotion && <section className="promotions-section promotion-detail" aria-labelledby="promotion-detail-title">
+      <div className="promotions-heading">
+        <div><p className="eyebrow eyebrow--small">WHAT’S ON</p><h2 id="promotion-detail-title">{currentPromotion.title}</h2></div>
+        <button className="button button--outline" type="button" onClick={() => openPage('promotions')}>All promotions</button>
+      </div>
+      <article className="promotion-detail__card">
+        <div className={`promotion-card__image promotion-card__image--${currentPromotion.style} promotion-card__image--poster`}>
+          <img src={currentPromotion.poster} alt={currentPromotion.title} />
+        </div>
+        <div className="promotion-card__content">
+          <p className="eyebrow eyebrow--small">FEATURED OFFER</p>
+          <p className="promotion-card__description">{currentPromotion.description}</p>
+          <button className="button button--primary promotion-card__button" type="button" onClick={() => goTo(currentPromotion.destination)}>{currentPromotion.action}</button>
+          <button className="promotion-detail__back" type="button" onClick={() => openPage('promotions')}>Back to all promotions</button>
+        </div>
+      </article>
     </section>}
 
     {page === 'leaderboard' && <section className="leaderboard-section" aria-labelledby="leaderboard-title">
@@ -2700,11 +2856,7 @@ function App() {
       </section><section className="casino-launch-panel">
         <div className="casino-panel-heading"><div><p className="eyebrow eyebrow--small">PROVIDER EMBED</p><h3>{casinoLaunchTitle || 'Game access'}</h3></div><span className="casino-launch-indicator">{casinoLaunchEnabled ? `${casinoGames.filter((game) => game.gameKey && game.iframeBaseUrl).length} secure launches` : 'Launch disabled'}</span></div>
         {casinoLaunchError && <p className="casino-integration-error" role="alert">{casinoLaunchError}</p>}
-        <div className={`casino-game-frame${casinoLaunchUrl ? ' is-active' : ''}`}>
-          {casinoLaunchUrl
-            ? <div className="casino-game-frame__session"><div className="casino-game-frame__session-bar"><strong>{casinoLaunchTitle}</strong><button className="casino-game-action" type="button" onClick={closeCasinoGame}>Close game</button></div><iframe title={`${casinoLaunchTitle} casino game`} src={casinoLaunchUrl} allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="no-referrer" /></div>
-            : <div className="casino-game-frame__empty"><span className="casino-game-frame__icon">✦</span><strong>{casinoLaunchLoading ? 'Preparing secure game session…' : 'Choose a game to play'}</strong><p>Sign in, then launch a supported title. Game wagers and results settle against your Vyrobet cash balance.</p></div>}
-        </div>
+        {casinoLaunchUrl && <div className="casino-game-frame is-active"><div className="casino-game-frame__session"><div className="casino-game-frame__session-bar"><strong>{casinoLaunchTitle}</strong><button className="casino-game-action" type="button" onClick={closeCasinoGame}>Close game</button></div><iframe title={`${casinoLaunchTitle} casino game`} src={casinoLaunchUrl} allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="no-referrer" /></div></div>}
         <p className="casino-integration-note">PushVault launches require active server credentials, wallet callbacks, and provider certification.</p>
       </section></div><p className="preview-disclaimer">Casino play uses your Vyrobet cash balance and is available only when the secure PushVault integration is enabled.</p>
     </section>}

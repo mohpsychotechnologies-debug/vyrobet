@@ -7,6 +7,9 @@
 /jackpots /index.html 200
 /leaderboard /index.html 200
 /promotions /index.html 200
+/promotions/* /index.html 200
+/log-in /index.html 200
+/join-now /index.html 200
 /app /index.html 200
 /account /index.html 200
 /faq /index.html 200
