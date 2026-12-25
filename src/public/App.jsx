@@ -3048,15 +3048,22 @@ function App() {
   useEffect(() => {
     if (page !== 'jackpots' || window.matchMedia('(min-width: 721px)').matches || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     
-    // Wait for cards to render before starting auto-play
+    const carousel = jackpotCarouselRef.current;
+    if (!carousel) return undefined;
+    
+    let timer = null;
+    
     const startAutoplay = () => {
-      const carousel = jackpotCarouselRef.current;
-      if (!carousel) return null;
-      const cards = carousel.querySelectorAll('.jackpot-card');
-      if (cards.length < 2) return null;
+      if (timer) return; // Already running
       
-      return window.setInterval(() => {
-        const cardWidth = cards[0].offsetWidth || 0;
+      const cards = carousel.querySelectorAll('.jackpot-card');
+      if (cards.length < 2) return;
+      
+      timer = window.setInterval(() => {
+        const currentCards = carousel.querySelectorAll('.jackpot-card');
+        if (currentCards.length === 0) return;
+        
+        const cardWidth = currentCards[0].offsetWidth || 0;
         const gap = 12;
         const scrollAmount = cardWidth + gap;
         const maxScroll = carousel.scrollWidth - carousel.clientWidth;
@@ -3070,14 +3077,28 @@ function App() {
       }, 5000);
     };
     
-    // Try immediately, then retry after a short delay if cards aren't ready
-    let timer = startAutoplay();
+    // Try to start immediately
+    startAutoplay();
+    
+    // If cards aren't ready, observe for DOM changes
     if (!timer) {
-      const retryTimeout = setTimeout(() => {
-        timer = startAutoplay();
-      }, 500);
+      const observer = new MutationObserver(() => {
+        if (!timer) startAutoplay();
+      });
+      
+      observer.observe(carousel, {
+        childList: true,
+        subtree: true
+      });
+      
+      // Also try again after a delay as fallback
+      const fallbackTimeout = setTimeout(() => {
+        if (!timer) startAutoplay();
+      }, 1000);
+      
       return () => {
-        clearTimeout(retryTimeout);
+        observer.disconnect();
+        clearTimeout(fallbackTimeout);
         if (timer) window.clearInterval(timer);
       };
     }
@@ -3085,7 +3106,7 @@ function App() {
     return () => {
       if (timer) window.clearInterval(timer);
     };
-  }, [page, adminState.daily, adminState.weekly]);
+  }, [page]);
 
   // Hide filters on scroll down on mobile (sports/live pages only)
   useEffect(() => {
