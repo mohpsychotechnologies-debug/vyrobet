@@ -1151,6 +1151,34 @@ function App() {
         notify('This account has been deactivated. Contact customer care for help.');
         return;
       }
+      
+      // Check for active self-exclusion
+      const { data: hasExclusion } = await supabase.rpc('user_has_active_exclusion', {
+        p_user_id: user.id
+      });
+      
+      if (hasExclusion) {
+        // Get exclusion details
+        const { data: exclusion } = await supabase
+          .from('user_limits')
+          .select('limit_type, end_date')
+          .eq('user_id', user.id)
+          .in('limit_type', ['self_exclusion', 'cooling_off'])
+          .eq('status', 'active')
+          .single();
+        
+        const endDate = exclusion?.end_date ? new Date(exclusion.end_date).toLocaleDateString('en-KE', { dateStyle: 'medium' }) : 'until you contact support';
+        const exclusionType = exclusion?.limit_type === 'cooling_off' ? 'cooling-off period' : 'self-exclusion';
+        
+        setAccount({ signedIn: false, balance: 0, bonusBalance: 0, bets: [], transactions: [], name: '', email: '', phone: '', referralCode: '' });
+        setDepositClaims([]);
+        setJackpotPredictions({ daily: {}, weekly: {} });
+        const { error: signOutError } = await supabase.auth.signOut();
+        if (signOutError) throw signOutError;
+        notify(`Your account has an active ${exclusionType} ${endDate}. You cannot access your account during this period. Contact support at admin@vyrosocial.com if you need assistance.`);
+        return;
+      }
+      
       const predictionMap = { daily: {}, weekly: {} };
       (predictions.data || []).forEach((item) => {
         if (predictionMap[item.jackpot_type]) predictionMap[item.jackpot_type][item.game_index] = item.outcome;
@@ -1690,6 +1718,23 @@ function App() {
     if (!cashBet && !previewBet) { notify('Place sportsbook/SRL bets separately from virtual previews.'); return; }
     if (useRegistrationBonus && !bonusQualification.eligible) { notify(bonusQualification.reason); return; }
     if (!account.signedIn || !account.userId) { setAuthModal('signin'); notify(cashBet ? 'Log in to place a bet.' : 'Log in to place a preview bet.'); return; }
+    
+    // Check for active self-exclusion
+    if (cashBet) {
+      try {
+        const { data: hasExclusion, error: exclusionError } = await supabase.rpc('user_has_active_exclusion', {
+          p_user_id: account.userId
+        });
+        if (exclusionError) console.error('Exclusion check failed:', exclusionError);
+        if (hasExclusion) {
+          notify('Your account has an active self-exclusion. Betting is not allowed during this period. Contact support if you need assistance.');
+          return;
+        }
+      } catch (error) {
+        console.error('Exclusion check failed:', error);
+      }
+    }
+    
     if (previewBet && picks.some((pick) => {
       const session = virtualSessions[pick.virtualKey];
       return !session || !isVirtualBettingOpen(session.startedAt, Date.now());
@@ -1700,6 +1745,48 @@ function App() {
     const stakeAmount = Number(stake);
     if (!Number.isFinite(stakeAmount) || stakeAmount <= 0) { notify('Enter a valid stake.'); return; }
     if (!picks.length) { notify('Choose at least one outcome first.'); return; }
+    
+    // Check betting limits
+    if (cashBet && !useRegistrationBonus) {
+      try {
+        const { data: dailyLimit } = await supabase.rpc('get_active_limit', {
+          p_user_id: account.userId,
+          p_limit_type: 'bet_daily'
+        });
+        
+        if (dailyLimit) {
+          const { data: dailyUsage } = await supabase.rpc('calculate_limit_usage', {
+            p_user_id: account.userId,
+            p_limit_type: 'bet_daily'
+          });
+          
+          if (dailyUsage + stakeAmount > dailyLimit) {
+            notify(`Daily betting limit exceeded. You have ${kes(Math.max(0, dailyLimit - dailyUsage))} remaining today.`);
+            return;
+          }
+        }
+        
+        const { data: weeklyLimit } = await supabase.rpc('get_active_limit', {
+          p_user_id: account.userId,
+          p_limit_type: 'bet_weekly'
+        });
+        
+        if (weeklyLimit) {
+          const { data: weeklyUsage } = await supabase.rpc('calculate_limit_usage', {
+            p_user_id: account.userId,
+            p_limit_type: 'bet_weekly'
+          });
+          
+          if (weeklyUsage + stakeAmount > weeklyLimit) {
+            notify(`Weekly betting limit exceeded. You have ${kes(Math.max(0, weeklyLimit - weeklyUsage))} remaining this week.`);
+            return;
+          }
+        }
+      } catch (error) {
+        console.error('Betting limit check failed:', error);
+      }
+    }
+    
     if (useRegistrationBonus) {
       if (stakeAmount > bonusBalance) { notify('Your bonus balance is not enough for this stake.'); return; }
     } else if (stakeAmount > balance) { notify('Insufficient balance for this bet.'); return; }
@@ -2497,6 +2584,75 @@ function App() {
     const amount = Number(form.get('amount'));
     const phoneNumber = normalizePhone(account.phone);
     if (!Number.isFinite(amount) || amount <= 0) { setWalletStatus((state) => ({ ...state, [type]: 'Enter a valid amount in KSh.' })); return; }
+    
+    // Check for active self-exclusion
+    if (type === 'Deposit') {
+      try {
+        const { data: hasExclusion, error: exclusionError } = await supabase.rpc('user_has_active_exclusion', {
+          p_user_id: account.user?.id
+        });
+        if (exclusionError) console.error('Exclusion check failed:', exclusionError);
+        if (hasExclusion) {
+          setWalletStatus((state) => ({ ...state, [type]: 'Your account has an active self-exclusion. Deposits are not allowed during this period. Contact support if you need assistance.' }));
+          return;
+        }
+        
+        // Check deposit limits
+        const { data: dailyLimit } = await supabase.rpc('get_active_limit', {
+          p_user_id: account.user?.id,
+          p_limit_type: 'deposit_daily'
+        });
+        
+        if (dailyLimit) {
+          const { data: dailyUsage } = await supabase.rpc('calculate_limit_usage', {
+            p_user_id: account.user?.id,
+            p_limit_type: 'deposit_daily'
+          });
+          
+          if (dailyUsage + amount > dailyLimit) {
+            setWalletStatus((state) => ({ ...state, [type]: `Daily deposit limit exceeded. You have ${kes(Math.max(0, dailyLimit - dailyUsage))} remaining today.` }));
+            return;
+          }
+        }
+        
+        const { data: weeklyLimit } = await supabase.rpc('get_active_limit', {
+          p_user_id: account.user?.id,
+          p_limit_type: 'deposit_weekly'
+        });
+        
+        if (weeklyLimit) {
+          const { data: weeklyUsage } = await supabase.rpc('calculate_limit_usage', {
+            p_user_id: account.user?.id,
+            p_limit_type: 'deposit_weekly'
+          });
+          
+          if (weeklyUsage + amount > weeklyLimit) {
+            setWalletStatus((state) => ({ ...state, [type]: `Weekly deposit limit exceeded. You have ${kes(Math.max(0, weeklyLimit - weeklyUsage))} remaining this week.` }));
+            return;
+          }
+        }
+        
+        const { data: monthlyLimit } = await supabase.rpc('get_active_limit', {
+          p_user_id: account.user?.id,
+          p_limit_type: 'deposit_monthly'
+        });
+        
+        if (monthlyLimit) {
+          const { data: monthlyUsage } = await supabase.rpc('calculate_limit_usage', {
+            p_user_id: account.user?.id,
+            p_limit_type: 'deposit_monthly'
+          });
+          
+          if (monthlyUsage + amount > monthlyLimit) {
+            setWalletStatus((state) => ({ ...state, [type]: `Monthly deposit limit exceeded. You have ${kes(Math.max(0, monthlyLimit - monthlyUsage))} remaining this month.` }));
+            return;
+          }
+        }
+      } catch (error) {
+        console.error('Limit check failed:', error);
+      }
+    }
+    
     if (type === 'Withdrawal') {
       if (amount < 100 || amount > 50000) { setWalletStatus((state) => ({ ...state, [type]: 'Withdraw between KSh 100 and KSh 50,000.' })); return; }
       if (amount > availableWithdrawal.available) { setWalletStatus((state) => ({ ...state, [type]: `Only ${kes(availableWithdrawal.available)} of winnings is available to withdraw.` })); return; }
