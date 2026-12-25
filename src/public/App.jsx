@@ -2946,18 +2946,29 @@ function App() {
   const needsIndependentPopularFixtures = Boolean(day || sportId || selectedStatus === 'Live');
   const popularFixtureSource = needsIndependentPopularFixtures ? popularUpcomingMatches : matches;
   const popularFixtureMatches = popularFixtureSource.filter((match) => {
-    const competition = String(match.competition_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const country = String(match.competition_country || '').toLowerCase();
+    const competition = String(match.competition_name || '').toLowerCase();
+    const competitionClean = competition.replace(/[^a-z0-9]/g, '');
     
     // Exclude SRL/simulated/virtual leagues
     if (competition.includes('srl') || competition.includes('simulated') || competition.includes('virtual')) return false;
     
-    // Only include specific real top leagues
-    const isEnglishPremier = (competition.includes('premierleague') || competition === 'epl') && country.includes('england');
-    const isSerieA = competition.includes('seriea') && country.includes('italy');
-    const isLaLiga = competition.includes('laliga') && country.includes('spain');
-    const isBundesliga = competition.includes('bundesliga') && country.includes('germany');
-    const isEuropa = competition.includes('europa') || competition.includes('europaleague') || competition.includes('uefa');
+    // Include specific real top leagues
+    // England Premier League (but not Scottish)
+    const isEnglishPremier = (competition.includes('premier league') || competition.includes('epl')) && 
+                             !competition.includes('scottish') && 
+                             (competition.includes('england') || competition.includes('english') || (!competition.includes('scotland') && !competition.includes('russian')));
+    
+    // Serie A (Italy)
+    const isSerieA = competition.includes('serie a') && !competition.includes('brazil');
+    
+    // La Liga (Spain)
+    const isLaLiga = competition.includes('la liga') || competition.includes('laliga');
+    
+    // Bundesliga (Germany)
+    const isBundesliga = competition.includes('bundesliga') && !competition.includes('austria');
+    
+    // European competitions
+    const isEuropa = competition.includes('europa') || competition.includes('uefa');
     const isChampions = competition.includes('champions') && competition.includes('league');
     
     return matchStatus(match) !== 'Finished'
