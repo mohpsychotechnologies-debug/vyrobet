@@ -3046,25 +3046,45 @@ function App() {
   // Jackpot carousel auto-play on mobile
   useEffect(() => {
     if (page !== 'jackpots' || window.matchMedia('(min-width: 721px)').matches || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const timer = window.setInterval(() => {
+    
+    // Wait for cards to render before starting auto-play
+    const startAutoplay = () => {
       const carousel = jackpotCarouselRef.current;
-      if (!carousel) return;
+      if (!carousel) return null;
       const cards = carousel.querySelectorAll('.jackpot-card');
-      if (cards.length === 0) return;
-      const cardWidth = cards[0].offsetWidth || 0;
-      const gap = 12;
-      const scrollAmount = cardWidth + gap;
-      const maxScroll = carousel.scrollWidth - carousel.clientWidth;
-      const nextScroll = carousel.scrollLeft + scrollAmount;
+      if (cards.length < 2) return null;
       
-      if (nextScroll >= maxScroll - 10) {
-        carousel.scrollTo({ left: 0, behavior: 'smooth' });
-      } else {
-        carousel.scrollTo({ left: nextScroll, behavior: 'smooth' });
-      }
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [page]);
+      return window.setInterval(() => {
+        const cardWidth = cards[0].offsetWidth || 0;
+        const gap = 12;
+        const scrollAmount = cardWidth + gap;
+        const maxScroll = carousel.scrollWidth - carousel.clientWidth;
+        const nextScroll = carousel.scrollLeft + scrollAmount;
+        
+        if (nextScroll >= maxScroll - 10) {
+          carousel.scrollTo({ left: 0, behavior: 'smooth' });
+        } else {
+          carousel.scrollTo({ left: nextScroll, behavior: 'smooth' });
+        }
+      }, 5000);
+    };
+    
+    // Try immediately, then retry after a short delay if cards aren't ready
+    let timer = startAutoplay();
+    if (!timer) {
+      const retryTimeout = setTimeout(() => {
+        timer = startAutoplay();
+      }, 500);
+      return () => {
+        clearTimeout(retryTimeout);
+        if (timer) window.clearInterval(timer);
+      };
+    }
+    
+    return () => {
+      if (timer) window.clearInterval(timer);
+    };
+  }, [page, adminState.daily, adminState.weekly]);
 
   useEffect(() => {
     const onInstall = (event) => { event.preventDefault(); setInstallPrompt(event); setInstallStatus('Vyrobet can be installed on this device.'); };
