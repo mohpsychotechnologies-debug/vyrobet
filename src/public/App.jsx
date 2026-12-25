@@ -2947,10 +2947,21 @@ function App() {
   const popularFixtureSource = needsIndependentPopularFixtures ? popularUpcomingMatches : matches;
   const popularFixtureMatches = popularFixtureSource.filter((match) => {
     const competition = String(match.competition_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    // Exclude SRL/simulated leagues
-    if (competition.includes('srl') || competition.includes('simulated')) return false;
+    const country = String(match.competition_country || '').toLowerCase();
+    
+    // Exclude SRL/simulated/virtual leagues
+    if (competition.includes('srl') || competition.includes('simulated') || competition.includes('virtual')) return false;
+    
+    // Only include specific real top leagues
+    const isEnglishPremier = (competition.includes('premierleague') || competition === 'epl') && country.includes('england');
+    const isSerieA = competition.includes('seriea') && country.includes('italy');
+    const isLaLiga = competition.includes('laliga') && country.includes('spain');
+    const isBundesliga = competition.includes('bundesliga') && country.includes('germany');
+    const isEuropa = competition.includes('europa') || competition.includes('europaleague') || competition.includes('uefa');
+    const isChampions = competition.includes('champions') && competition.includes('league');
+    
     return matchStatus(match) !== 'Finished'
-      && (competition.includes('premierleague') || competition === 'epl' || competition.includes('seriea') || competition.includes('laliga') || competition.includes('bundesliga') || competition.includes('europa'));
+      && (isEnglishPremier || isSerieA || isLaLiga || isBundesliga || isEuropa || isChampions);
   }).slice(0, 12);
   const activePopularSlide = popularFixtureMatches.length ? popularSlideIndex % popularFixtureMatches.length : 0;
   const movePopularSlide = (direction) => {
