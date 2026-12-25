@@ -926,8 +926,8 @@ function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance,
   </aside>;
 }
 
-function Pagination({ page, count, onChange, label = 'Pages' }) {
-  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+function Pagination({ page, count, onChange, label = 'Pages', pageSize = PAGE_SIZE }) {
+  const pages = Math.max(1, Math.ceil(count / pageSize));
   if (pages <= 1) return null;
   return <nav className="player-pagination" aria-label={label}><button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)}>Previous</button><span aria-live="polite">Page {page} of {pages}</span><button type="button" disabled={page >= pages} onClick={() => onChange(page + 1)}>Next</button></nav>;
 }
@@ -1148,6 +1148,7 @@ function App() {
   const [jackpotBusy, setJackpotBusy] = useState('');
   const [jackpotBetFilter, setJackpotBetFilter] = useState('All');
   const [jackpotMyBetsPage, setJackpotMyBetsPage] = useState(1);
+  const [jackpotHistoryPage, setJackpotHistoryPage] = useState(1);
   const [jackpotCarouselIndex, setJackpotCarouselIndex] = useState(0);
   const jackpotCarouselRef = useRef(null);
   const [virtualBetFilter, setVirtualBetFilter] = useState('All');
@@ -3801,12 +3802,19 @@ function App() {
       {(() => {
         const history = (adminState.jackpotHistory || []).filter((round) => round.type === jackpotType);
         if (!history.length) return null;
+        
+        const HISTORY_PAGE_SIZE = 5;
+        const startIndex = (jackpotHistoryPage - 1) * HISTORY_PAGE_SIZE;
+        const endIndex = startIndex + HISTORY_PAGE_SIZE;
+        const paginatedHistory = history.slice(startIndex, endIndex);
+        
         return <section className="previous-jackpots">
           <div className="previous-jackpots__heading">
             <p className="eyebrow eyebrow--small">PAST ROUNDS</p>
             <h3>Previous {jackpotType === 'daily' ? 'Daily' : 'Weekly'} Jackpots</h3>
+            <span className="previous-jackpots__count">{history.length} past rounds</span>
           </div>
-          {history.map((round, roundIndex) => {
+          {paginatedHistory.map((round, roundIndex) => {
             const outcomes = (round.games || []).map((game) => {
               const matchId = String(game.fixture?.parent_match_id || game.fixture?.game_id || game.match_id || game.matchId || '');
               const sportIdVal = String(game.fixture?.sport_id || game.sport_id || '');
@@ -3850,6 +3858,7 @@ function App() {
               </div>
             </details>;
           })}
+          <Pagination page={jackpotHistoryPage} count={history.length} pageSize={5} onChange={setJackpotHistoryPage} label="Jackpot history pages" />
         </section>;
       })()}
     </section>}
