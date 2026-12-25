@@ -369,6 +369,46 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
   .game-markets-page .market-outcomes {
     gap: 6px;
   }
+  .game-markets-page .odds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .game-markets-page .odds--three-way {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .game-markets-page .odd-button {
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+  }
+  .game-markets-page .odd-button span {
+    font-size: 10px;
+  }
+  .game-markets-page .odd-button strong {
+    font-size: 13px;
+  }
+  .game-markets-page .additional-market-card__body .odds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .game-markets-page .additional-market-card__body .odds--three-way {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .game-markets-page .additional-market-card__body .odd-button {
+    min-height: 44px;
+    padding: 8px;
+  }
+  .game-markets-page .additional-market-card__body .odd-button span {
+    font-size: 10px;
+  }
+  .game-markets-page .additional-market-card__body .odd-button strong {
+    font-size: 12px;
+  }
 }
 
 .game-markets-modal__header { position: sticky; top: -20px; z-index: 1; display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin: -20px -20px 14px; padding: 20px; border-bottom: 1px solid #392749; background: #171220f5; }
