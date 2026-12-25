@@ -934,6 +934,7 @@ function App() {
   const [promotionSlug, setPromotionSlug] = useState(() => resolvePromotionFromPath(window.location.pathname)?.slug || '');
   const [navOpen, setNavOpen] = useState(false);
   const [mobileSidebar, setMobileSidebar] = useState(false);
+  const [hideFiltersOnScroll, setHideFiltersOnScroll] = useState(false);
   const [toast, setToast] = useState('');
   const toastTimer = useRef();
   const notify = useCallback((message) => {
@@ -3086,6 +3087,39 @@ function App() {
     };
   }, [page, adminState.daily, adminState.weekly]);
 
+  // Hide filters on scroll down on mobile (sports/live pages only)
+  useEffect(() => {
+    if ((page !== 'sports' && page !== 'live') || window.matchMedia('(min-width: 721px)').matches) {
+      setHideFiltersOnScroll(false);
+      return undefined;
+    }
+    
+    let lastScrollY = window.scrollY;
+    let ticking = false;
+    
+    const handleScroll = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(() => {
+          const currentScrollY = window.scrollY;
+          
+          // Hide when scrolling down past 100px, show when scrolling up or at top
+          if (currentScrollY > 100 && currentScrollY > lastScrollY) {
+            setHideFiltersOnScroll(true);
+          } else if (currentScrollY < lastScrollY || currentScrollY < 50) {
+            setHideFiltersOnScroll(false);
+          }
+          
+          lastScrollY = currentScrollY;
+          ticking = false;
+        });
+        ticking = true;
+      }
+    };
+    
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [page]);
+
   useEffect(() => {
     const onInstall = (event) => { event.preventDefault(); setInstallPrompt(event); setInstallStatus('Vyrobet can be installed on this device.'); };
     const onInstalled = () => { setInstallPrompt(null); setInstallStatus('Vyrobet has been added to your home screen.'); setAppInstallDisabled(true); };
@@ -3449,7 +3483,7 @@ function App() {
         </div><div className="sidebar-card"><span className="sidebar-card__icon">♧</span><strong>Play your way</strong><p>Set limits and take breaks. Keep play fun.</p><a href="#responsible-play" onClick={(event) => { event.preventDefault(); setPolicyModal('responsible'); }}>Learn more <span aria-hidden="true">→</span></a></div>
       </aside>
       <div className="sports-main">
-        {!selectedGame && <div className="section-heading section-heading--fixtures"><div className="section-heading__title-row"><button className="sports-menu-toggle" type="button" aria-controls="sports-sidebar" aria-expanded={mobileSidebar} onClick={() => setMobileSidebar(true)}><span aria-hidden="true">☰</span><span>Sports</span></button><div><p className="eyebrow eyebrow--small">FIXTURES & ODDS</p><div className="competition-heading"><h2>{selectedStatus === 'Live' ? `${currentSport?.name || 'All sports'} · Live fixtures` : currentSport?.name || 'All sports'}</h2><span className="fixture-count" hidden={!matches.length}>{matches.length} fixtures</span></div></div></div>
+        {!selectedGame && !hideFiltersOnScroll && <div className="section-heading section-heading--fixtures"><div className="section-heading__title-row"><button className="sports-menu-toggle" type="button" aria-controls="sports-sidebar" aria-expanded={mobileSidebar} onClick={() => setMobileSidebar(true)}><span aria-hidden="true">☰</span><span>Sports</span></button><div><p className="eyebrow eyebrow--small">FIXTURES & ODDS</p><div className="competition-heading"><h2>{selectedStatus === 'Live' ? `${currentSport?.name || 'All sports'} · Live fixtures` : currentSport?.name || 'All sports'}</h2><span className="fixture-count" hidden={!matches.length}>{matches.length} fixtures</span></div></div></div>
           <div className="event-tools"><div className="event-filters" role="group" aria-label="Filter events"><button className={`filter-chip${selectedStatus === 'All' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('All')}>All</button><button className={`filter-chip${selectedStatus === 'Live' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Live')}><span className="live-dot" /> Live <span className="filter-count">{liveCount}</span></button><button className={`filter-chip${selectedStatus === 'Upcoming' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Upcoming')}>Upcoming</button></div>
             {page === 'live' && <div className="live-sport-filters" role="group" aria-label="Filter live games by sport"><button type="button" className={`live-sport-filter${!sportId ? ' is-active' : ''}`} aria-pressed={!sportId} onClick={() => chooseSport('')}>All</button>{catalog.map((sport) => <button key={sport.id} type="button" className={`live-sport-filter${String(sportId) === String(sport.id) ? ' is-active' : ''}`} aria-pressed={String(sportId) === String(sport.id)} onClick={() => chooseSport(sport.id)}>{sport.name}</button>)}</div>}
             <div className="feed-controls feed-controls--league"><label htmlFor="competition-select">League</label><select id="competition-select" value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} disabled={!currentSport || !competitionOptions.length}><option value="all">{currentSport ? `All ${currentSport.name} leagues (${competitionOptions.length})` : 'Choose sport'}</option>{competitionOptions.map((competition) => <option value={competition.id} key={competition.id}>{competition.name}{competition.country ? ` · ${competition.country}` : ''} ({competition.matchCount})</option>)}</select></div>
@@ -3481,7 +3515,7 @@ function App() {
             <div className="feed-controls feed-controls--date"><label htmlFor="event-day">Day</label><input id="event-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} /><button className="refresh-button" type="button" disabled={eventsLoading} onClick={() => { setCatalogReload((value) => value + 1); setPopularRefreshKey((value) => value + 1); }}>Reload</button></div>
           </div>
         </div>}
-        {!selectedGame && page === 'live' && <div className="live-results-shortcut-row"><button className="live-results-shortcut" type="button" aria-controls="live-results" onClick={() => { setResultsModal(true); setResultDate((value) => value || providerDay()); }}>{'Full-time results'}<span className="live-results-shortcut__count">{sportsBookResults.length}</span><span aria-hidden="true">↓</span></button></div>}
+        {!selectedGame && !hideFiltersOnScroll && page === 'live' && <div className="live-results-shortcut-row"><button className="live-results-shortcut" type="button" aria-controls="live-results" onClick={() => { setResultsModal(true); setResultDate((value) => value || providerDay()); }}>{'Full-time results'}<span className="live-results-shortcut__count">{sportsBookResults.length}</span><span aria-hidden="true">↓</span></button></div>}
         {selectedGame ? (
           <GameMarketsDialog match={selectedGame.match} category={selectedGame.category} picks={picks} onPick={choosePick} onClose={closeGameMarkets} />
         ) : (
