@@ -2093,3 +2093,55 @@ h2 { margin-bottom: 0; font: 600 21px var(--display); letter-spacing: -.035em; }
   .referral-history__row small { font-size: 9px; line-height: 1.3; }
   .referral-note { margin-top: 12px; font-size: 10px; line-height: 1.5; }
 }
+
+/* Responsible Gaming Limits */
+.limits-intro-card { padding: 32px 28px; border: 1px solid #49345f; border-radius: 14px; background: linear-gradient(140deg, #26153b 0%, #171022 72%); box-shadow: 0 8px 24px #0003; margin-bottom: 20px; }
+.limits-intro-header { margin-bottom: 24px; }
+.limits-intro-header h3 { margin: 8px 0 10px; font-size: 28px; line-height: 1.1; }
+.limits-intro-header p { margin: 0; color: #b5aac2; font-size: 13px; line-height: 1.6; }
+.limits-status { margin: 16px 0; padding: 12px 16px; border-radius: 8px; background: rgba(79, 124, 255, .15); color: #b3caff; font-size: 12px; }
+.limits-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.limit-option-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px; border: 1px solid #3a2850; border-radius: 12px; background: #1a1426; transition: all .2s ease; }
+.limit-option-card:hover { border-color: #5a3d75; background: #211832; transform: translateY(-2px); }
+.limit-option-icon { font-size: 32px; line-height: 1; }
+.limit-option-content strong { display: block; margin-bottom: 6px; font-size: 16px; }
+.limit-option-content p { margin: 0; color: #a99eb5; font-size: 12px; line-height: 1.5; }
+.limits-form-card { margin-top: 20px; padding: 28px; border: 1px solid #5a3d75; border-radius: 14px; background: linear-gradient(135deg, #2a1d3a, #1a1426); box-shadow: 0 8px 24px rgba(194, 57, 255, .2); }
+.limits-form-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.limits-form-header h4 { margin: 0; font-size: 20px; }
+.limits-form-close { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #5a4071; border-radius: 50%; background: rgba(35, 23, 47, .8); color: #d7cadf; font-size: 24px; font-weight: 300; cursor: pointer; transition: all .2s ease; }
+.limits-form-close:hover { border-color: #c23fff; background: rgba(194, 63, 255, .15); color: white; }
+.limits-form { display: grid; gap: 14px; }
+.limits-form label { color: #d5c8e0; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.limits-form input, .limits-form select { width: 100%; height: 46px; padding: 0 14px; border: 1px solid #5a4071; border-radius: 10px; background: rgba(16, 12, 25, .6); color: #f5f0fa; font-size: 14px; transition: all .2s ease; }
+.limits-form input:focus, .limits-form select:focus { border-color: #c23fff; background: rgba(16, 12, 25, .9); box-shadow: 0 0 0 3px rgba(194, 57, 255, .15); outline: 0; }
+.limits-form-note { margin: 8px 0 0; padding: 12px; border-radius: 8px; background: rgba(79, 124, 255, .1); color: #b3caff; font-size: 11px; line-height: 1.5; }
+.limits-form-warning { margin: 8px 0 0; padding: 14px; border: 1px solid rgba(255, 154, 171, .3); border-radius: 8px; background: rgba(255, 71, 87, .1); color: #ffb3be; font-size: 11px; line-height: 1.6; }
+.limits-form-actions { display: flex; gap: 12px; margin-top: 10px; }
+.limits-form-actions .button { flex: 1; }
+.limits-list { display: grid; gap: 12px; margin: 16px 0; }
+.limit-item { display: flex; justify-content: space-between; align-items: center; padding: 16px; border: 1px solid #3a2850; border-radius: 10px; background: #1a1426; }
+.limit-item-info strong { display: block; margin-bottom: 4px; font-size: 14px; }
+.limit-item-info p { margin: 0; color: #a99eb5; font-size: 12px; }
+.limits-help-text { margin: 16px 0 0; padding: 12px; border-radius: 8px; background: rgba(194, 57, 255, .08); color: #c0b5cd; font-size: 11px; line-height: 1.6; }
+.limits-help-text a { color: #d99aff; text-decoration: underline; }
+
+@media (max-width: 720px) {
+  .limits-intro-card { padding: 20px 16px; margin-bottom: 14px; border-radius: 12px; }
+  .limits-intro-header h3 { font-size: 22px; }
+  .limits-intro-header p { font-size: 11px; }
+  .limits-grid { grid-template-columns: 1fr; gap: 12px; }
+  .limit-option-card { padding: 16px; gap: 10px; }
+  .limit-option-icon { font-size: 28px; }
+  .limit-option-content strong { font-size: 14px; }
+  .limit-option-content p { font-size: 11px; }
+  .limits-form-card { padding: 20px 16px; margin-top: 14px; border-radius: 12px; }
+  .limits-form-header h4 { font-size: 17px; }
+  .limits-form input, .limits-form select { height: 44px; padding: 0 12px; font-size: 13px; }
+  .limits-form-note, .limits-form-warning { padding: 10px; font-size: 10px; }
+  .limits-form-actions { flex-direction: column; gap: 8px; }
+  .limit-item { flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px; }
+  .limit-item-info strong { font-size: 13px; }
+  .limit-item-info p { font-size: 11px; }
+  .limits-help-text { padding: 10px; font-size: 10px; }
+}

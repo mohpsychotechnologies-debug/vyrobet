@@ -4305,7 +4305,7 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
   
   const visibleTransactions = transactions.slice((transactionPage - 1) * PAGE_SIZE, transactionPage * PAGE_SIZE);
   const visibleBets = filteredBets.slice((accountPage - 1) * PAGE_SIZE, accountPage * PAGE_SIZE);
-  const tabs = [['overview','Overview'],['statistics','Statistics'],['deposit','Deposit'],['withdraw','Withdraw'],['transactions','Transactions'],['bets','Bet history'],['profile','Profile'],['referrals','Refer & Win']];
+  const tabs = [['overview','Overview'],['statistics','Statistics'],['deposit','Deposit'],['withdraw','Withdraw'],['transactions','Transactions'],['bets','Bet history'],['profile','Profile'],['limits','Responsible Gaming'],['referrals','Refer & Win']];
   
   return <section className="account-section" aria-labelledby="account-title">
     <div className="account-heading">
@@ -4365,8 +4365,238 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
       </div>
     </div>}
     {accountTab === 'profile' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">PROFILE</p><h3>Account details</h3><form className="account-form" onSubmit={saveProfile}><label htmlFor="profile-name">Full name</label><input id="profile-name" name="name" type="text" defaultValue={account.name || ''} required /><label htmlFor="profile-email">Email address</label><input id="profile-email" name="email" type="email" defaultValue={account.email || ''} required /><label htmlFor="profile-phone">Registered mobile number</label><input id="profile-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={account.phone || ''} placeholder="0712 345 678" required /><button className="button button--primary" type="submit">Save profile</button></form></div></div>}
+    {accountTab === 'limits' && <ResponsibleGamingPanel />}
     {accountTab === 'referrals' && <ReferralPanel account={account} entries={referralEntries} counts={referralCounts} history={referralHistory} loading={referralLoading} error={referralError} copyStatus={referralCopyStatus} onCopy={copyReferralLink} />}
   </section>;
+}
+
+function ResponsibleGamingPanel() {
+  const [limits, setLimits] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState('');
+  const [showForm, setShowForm] = useState(null); // null | 'deposit' | 'bet' | 'loss' | 'exclusion'
+  
+  const limitOptions = [
+    { type: 'deposit', label: 'Deposit Limits', icon: '💰', description: 'Set maximum deposit amounts' },
+    { type: 'bet', label: 'Betting Limits', icon: '🎯', description: 'Set maximum betting amounts' },
+    { type: 'loss', label: 'Loss Limits', icon: '📉', description: 'Set maximum loss amounts' },
+    { type: 'exclusion', label: 'Self-Exclusion', icon: '🛑', description: 'Take a break from betting' },
+  ];
+  
+  const loadLimits = async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('user_limits')
+        .select('*')
+        .eq('status', 'active')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      setLimits(data || []);
+    } catch (error) {
+      console.error('Error loading limits:', error);
+      setStatus('Unable to load limits.');
+    } finally {
+      setLoading(false);
+    }
+  };
+  
+  useEffect(() => {
+    loadLimits();
+  }, []);
+  
+  const requestLimit = async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const limitType = form.limitType.value;
+    const limitValue = form.limitValue?.value ? Number(form.limitValue.value) : null;
+    const duration = form.duration?.value ? Number(form.duration.value) : null;
+    
+    setLoading(true);
+    setStatus('');
+    
+    try {
+      const { data, error } = await supabase.rpc('request_user_limit', {
+        p_limit_type: limitType,
+        p_limit_value: limitValue,
+        p_duration_days: duration
+      });
+      
+      if (error) throw error;
+      
+      setStatus('Limit set successfully. It is now active.');
+      setShowForm(null);
+      await loadLimits();
+    } catch (error) {
+      console.error('Error setting limit:', error);
+      setStatus(error.message || 'Unable to set limit.');
+    } finally {
+      setLoading(false);
+    }
+  };
+  
+  const removeLimit = async (limitId) => {
+    if (!window.confirm('Are you sure you want to remove this limit? Contact support if you need immediate removal.')) return;
+    
+    setStatus('Please contact support at admin@vyrosocial.com to remove limits.');
+  };
+  
+  const formatLimitType = (type) => {
+    const labels = {
+      deposit_daily: 'Daily Deposit',
+      deposit_weekly: 'Weekly Deposit',
+      deposit_monthly: 'Monthly Deposit',
+      bet_daily: 'Daily Betting',
+      bet_weekly: 'Weekly Betting',
+      loss_daily: 'Daily Loss',
+      loss_weekly: 'Weekly Loss',
+      self_exclusion: 'Self-Exclusion',
+      cooling_off: 'Cooling-Off Period',
+    };
+    return labels[type] || type;
+  };
+  
+  const formatDate = (date) => {
+    if (!date) return 'Permanent';
+    return new Date(date).toLocaleDateString('en-KE', { dateStyle: 'medium' });
+  };
+  
+  return <div className="account-panel">
+    <div className="limits-intro-card">
+      <div className="limits-intro-header">
+        <div>
+          <p className="eyebrow eyebrow--small">PLAY RESPONSIBLY</p>
+          <h3>Responsible Gaming Controls</h3>
+          <p>Set limits to help you stay in control of your gaming. These limits can only be removed by contacting support.</p>
+        </div>
+      </div>
+      
+      {status && <p className="limits-status" role="alert">{status}</p>}
+      
+      <div className="limits-grid">
+        {limitOptions.map((option) => (
+          <article key={option.type} className="limit-option-card">
+            <div className="limit-option-icon">{option.icon}</div>
+            <div className="limit-option-content">
+              <strong>{option.label}</strong>
+              <p>{option.description}</p>
+            </div>
+            <button 
+              className="button button--secondary button--small" 
+              type="button" 
+              onClick={() => setShowForm(option.type)}
+            >
+              Set Limit
+            </button>
+          </article>
+        ))}
+      </div>
+    </div>
+    
+    {showForm && <div className="limits-form-card">
+      <div className="limits-form-header">
+        <h4>
+          {showForm === 'deposit' && 'Set Deposit Limit'}
+          {showForm === 'bet' && 'Set Betting Limit'}
+          {showForm === 'loss' && 'Set Loss Limit'}
+          {showForm === 'exclusion' && 'Request Self-Exclusion'}
+        </h4>
+        <button className="limits-form-close" type="button" onClick={() => setShowForm(null)}>×</button>
+      </div>
+      
+      <form className="limits-form" onSubmit={requestLimit}>
+        {showForm !== 'exclusion' ? (
+          <>
+            <label htmlFor="limit-period">Period</label>
+            <select id="limit-period" name="limitType" required>
+              <option value="">Select period...</option>
+              <option value={`${showForm}_daily`}>Daily</option>
+              <option value={`${showForm}_weekly`}>Weekly</option>
+              {showForm === 'deposit' && <option value="deposit_monthly">Monthly</option>}
+            </select>
+            
+            <label htmlFor="limit-amount">Amount (KES)</label>
+            <input 
+              id="limit-amount" 
+              name="limitValue" 
+              type="number" 
+              min="1" 
+              step="1" 
+              placeholder="e.g., 5000" 
+              required 
+            />
+            
+            <input type="hidden" name="duration" value="" />
+            
+            <p className="limits-form-note">
+              This limit will be active immediately and can only be removed by contacting support.
+            </p>
+          </>
+        ) : (
+          <>
+            <input type="hidden" name="limitType" value="self_exclusion" />
+            <input type="hidden" name="limitValue" value="" />
+            
+            <label htmlFor="exclusion-duration">Duration</label>
+            <select id="exclusion-duration" name="duration" required>
+              <option value="">Select duration...</option>
+              <option value="1">24 hours (Cooling-off)</option>
+              <option value="7">7 days</option>
+              <option value="30">30 days</option>
+              <option value="90">3 months</option>
+              <option value="180">6 months</option>
+              <option value="365">1 year</option>
+              <option value="">Permanent (contact support to lift)</option>
+            </select>
+            
+            <p className="limits-form-warning">
+              ⚠️ During self-exclusion, you will not be able to deposit, bet, or access your account. 
+              Your balance will remain safe and can be withdrawn after the exclusion ends.
+            </p>
+          </>
+        )}
+        
+        <div className="limits-form-actions">
+          <button className="button button--secondary" type="button" onClick={() => setShowForm(null)}>Cancel</button>
+          <button className="button button--primary" type="submit" disabled={loading}>
+            {loading ? 'Setting...' : 'Confirm Limit'}
+          </button>
+        </div>
+      </form>
+    </div>}
+    
+    {limits.length > 0 && (
+      <div className="account-card">
+        <h4>Your Active Limits</h4>
+        <div className="limits-list">
+          {limits.map((limit) => (
+            <div key={limit.id} className="limit-item">
+              <div className="limit-item-info">
+                <strong>{formatLimitType(limit.limit_type)}</strong>
+                <p>
+                  {limit.limit_value && `${kes(limit.limit_value)} limit`}
+                  {limit.end_date && ` · Expires: ${formatDate(limit.end_date)}`}
+                  {!limit.end_date && limit.limit_type.includes('exclusion') && ' · Permanent'}
+                </p>
+              </div>
+              <button 
+                className="button button--quiet button--small" 
+                type="button"
+                onClick={() => removeLimit(limit.id)}
+              >
+                Request Removal
+              </button>
+            </div>
+          ))}
+        </div>
+        <p className="limits-help-text">
+          To remove or adjust a limit, contact support at <a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a>
+        </p>
+      </div>
+    )}
+    
+    {loading && <p className="feed-status">Loading...</p>}
+  </div>;
 }
 
 function ReferralPanel({ account, entries, counts, history, loading, error, copyStatus, onCopy }) {
