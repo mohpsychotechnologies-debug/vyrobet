@@ -21,6 +21,7 @@
     { "source": "/about", "destination": "/index.html" },
     { "source": "/terms-and-conditions", "destination": "/index.html" },
     { "source": "/api/results", "destination": "/api/results" },
-    { "source": "/api/:path*", "destination": "https://vyrobet.onrender.com/api/:path*" }
+    { "source": "/api/:path*", "destination": "https://vyrobet.onrender.com/api/:path*" },
+    { "source": "/:path*", "destination": "/index.html" }
   ]
 }
