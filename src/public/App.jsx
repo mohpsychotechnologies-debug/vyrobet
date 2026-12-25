@@ -2947,32 +2947,51 @@ function App() {
   const popularFixtureSource = needsIndependentPopularFixtures ? popularUpcomingMatches : matches;
   const popularFixtureMatches = popularFixtureSource.filter((match) => {
     const competition = String(match.competition_name || '').toLowerCase();
+    const country = String(match.country_name || match.country || '').toLowerCase();
     const homeTeam = String(match.home_team || '').toLowerCase();
     const awayTeam = String(match.away_team || '').toLowerCase();
+    const isSoccer = String(match.sport_id || '') === '1'
+      || /soccer|football/i.test(String(match.sport_name || ''));
     
     // Exclude SRL/simulated/virtual leagues
     if (competition.includes('srl') || competition.includes('simulated') || competition.includes('virtual')) return false;
     
-    // Premier League teams
-    const premierLeagueTeams = ['arsenal', 'chelsea', 'liverpool', 'manchester united', 'manchester city', 'tottenham', 'newcastle', 'aston villa', 'brighton', 'everton', 'leicester', 'west ham', 'wolves', 'crystal palace', 'fulham', 'brentford', 'nottingham forest', 'bournemouth', 'luton', 'burnley', 'sheffield united'];
+    // Only allow specific competition names
+    const allowedCompetitions = [
+      'premier league', 'epl', 'english premier league',
+      'serie a', 'italian serie a',
+      'la liga', 'laliga', 'spanish la liga',
+      'bundesliga', 'german bundesliga',
+      'uefa', 'europa', 'champions league', 'champion league', 'ucl', 'uel'
+    ];
     
-    // Serie A teams
-    const serieATeams = ['juventus', 'inter', 'milan', 'napoli', 'roma', 'lazio', 'atalanta', 'fiorentina', 'bologna', 'torino', 'udinese', 'sassuolo', 'verona', 'monza', 'empoli', 'lecce', 'salernitana', 'cagliari', 'frosinone', 'genoa'];
+    const hasAllowedCompetition = allowedCompetitions.some(comp => competition.includes(comp));
+
+    // Some provider feeds use a generic competition name. Use club names to
+    // avoid showing unrelated Premier/Serie/Bundesliga competitions.
+    const topLeagueTeams = [
+      'arsenal', 'chelsea', 'liverpool', 'manchester united', 'manchester city', 'tottenham', 'newcastle', 'aston villa', 'brighton', 'everton', 'west ham', 'wolves', 'crystal palace', 'fulham', 'brentford', 'nottingham forest', 'bournemouth',
+      'juventus', 'inter', 'milan', 'napoli', 'roma', 'lazio', 'atalanta', 'fiorentina', 'bologna', 'torino', 'udinese', 'verona', 'monza', 'empoli', 'lecce', 'cagliari', 'genoa',
+      'real madrid', 'barcelona', 'atletico madrid', 'sevilla', 'valencia', 'villarreal', 'athletic bilbao', 'real sociedad', 'betis', 'osasuna', 'celta vigo', 'getafe', 'alaves', 'mallorca', 'girona', 'rayo vallecano', 'almeria', 'cadiz', 'granada', 'las palmas',
+      'bayern', 'borussia dortmund', 'rb leipzig', 'bayer leverkusen', 'union berlin', 'freiburg', 'eintracht frankfurt', 'wolfsburg', 'mainz', 'stuttgart', 'bochum', 'heidenheim', 'darmstadt',
+      'paris saint-germain', 'psg', 'marseille', 'lyon', 'ajax', 'psv', 'benfica', 'porto', 'sporting'
+    ];
+    const hasTopLeagueTeam = topLeagueTeams.some((team) => homeTeam.includes(team) || awayTeam.includes(team));
+    const isTopLeagueCompetition = (
+      (competition.includes('premier league') && /england|united kingdom|uk/.test(country))
+      || ((competition.includes('la liga') || competition.includes('laliga')) && /spain|españa/.test(country))
+      || (competition.includes('serie a') && /italy|italia/.test(country))
+      || (competition.includes('bundesliga') && /germany|deutschland/.test(country))
+      || ((competition.includes('champions league') || competition.includes('uefa champions') || competition === 'ucl') && /europe|uefa/.test(country))
+    );
     
-    // La Liga teams
-    const laLigaTeams = ['real madrid', 'barcelona', 'atletico madrid', 'sevilla', 'valencia', 'villarreal', 'athletic bilbao', 'real sociedad', 'betis', 'osasuna', 'celta vigo', 'getafe', 'alaves', 'mallorca', 'girona', 'rayo vallecano', 'almeria', 'cadiz', 'granada', 'las palmas'];
+    // If not an allowed competition, skip it
+    if (!isSoccer || (!isTopLeagueCompetition && !(hasAllowedCompetition && hasTopLeagueTeam))) return false;
     
-    // Bundesliga teams
-    const bundesligaTeams = ['bayern munich', 'borussia dortmund', 'rb leipzig', 'bayer leverkusen', 'union berlin', 'freiburg', 'eintracht frankfurt', 'wolfsburg', 'mainz', 'borussia monchengladbach', 'cologne', 'hoffenheim', 'werder bremen', 'augsburg', 'stuttgart', 'bochum', 'heidenheim', 'darmstadt'];
+    // Additional check: exclude Welsh, Scottish, etc
+    if (competition.includes('faw') || competition.includes('welsh') || competition.includes('scottish') || competition.includes('championship')) return false;
     
-    // Check if either team is from a top league
-    const allTopTeams = [...premierLeagueTeams, ...serieATeams, ...laLigaTeams, ...bundesligaTeams];
-    const hasTopTeam = allTopTeams.some(team => homeTeam.includes(team) || awayTeam.includes(team));
-    
-    // Also include UEFA competitions
-    const isEuropean = competition.includes('europa') || competition.includes('uefa') || competition.includes('champions');
-    
-    return matchStatus(match) !== 'Finished' && (hasTopTeam || isEuropean);
+    return matchStatus(match) !== 'Finished';
   }).slice(0, 12);
   const activePopularSlide = popularFixtureMatches.length ? popularSlideIndex % popularFixtureMatches.length : 0;
   const movePopularSlide = (direction) => {
