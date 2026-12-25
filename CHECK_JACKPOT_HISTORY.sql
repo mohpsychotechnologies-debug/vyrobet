@@ -1,13 +1,13 @@
 -- Check current jackpot history
 SELECT key, value 
-FROM admin_config 
+FROM admin_settings 
 WHERE key = 'jackpot_history';
 
 -- If empty, here's how to add sample history
 -- (Uncomment and modify the dates/games as needed)
 
 /*
-INSERT INTO admin_config (key, value, updated_at)
+INSERT INTO admin_settings (key, value, updated_at)
 VALUES (
   'jackpot_history',
   '[
