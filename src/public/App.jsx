@@ -434,7 +434,10 @@ const getProviderResults = (payload) => {
   return payload.data.flatMap((sport) => (Array.isArray(sport?.l) ? sport.l : []).flatMap((league) => (Array.isArray(league?.e) ? league.e : []).flatMap((event) => {
     if (!event || typeof event !== 'object' || !event.i) return [];
     const period = String(event.resultPeriod || '').trim();
-    const statusLabel = /^(?:nt|ended)$/i.test(period) ? 'FT' : /^ap$/i.test(period) ? 'AP' : '';
+    // The provider uses nt/Ended for normal full-time matches and AET for
+    // completed matches that went to extra time. Both have a final score and
+    // must count toward jackpot resolution; AP remains display-only.
+    const statusLabel = /^(?:nt|ended|aet|ft|finished)$/i.test(period) ? 'FT' : /^ap$/i.test(period) ? 'AP' : '';
     if (!statusLabel) return [];
     const fixtureName = String(event.n || 'Fixture');
     const separator = fixtureName.lastIndexOf(' - ');
@@ -927,6 +930,61 @@ function Pagination({ page, count, onChange, label = 'Pages' }) {
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   if (pages <= 1) return null;
   return <nav className="player-pagination" aria-label={label}><button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)}>Previous</button><span aria-live="polite">Page {page} of {pages}</span><button type="button" disabled={page >= pages} onClick={() => onChange(page + 1)}>Next</button></nav>;
+}
+
+const DEMO_ACTIVITY = {
+  winners: [
+    ['M*** K.', 'Football accumulator', 'KSh 18,450'],
+    ['J*** O.', 'Premier League', 'KSh 12,800'],
+    ['A*** W.', 'Weekend jackpot', 'KSh 9,600'],
+    ['B*** N.', 'Basketball multi', 'KSh 7,250'],
+    ['S*** T.', 'Live football', 'KSh 5,900'],
+    ['D*** R.', 'Champions League', 'KSh 4,750'],
+    ['P*** L.', 'Daily accumulator', 'KSh 3,200'],
+  ],
+  withdrawals: [
+    ['E*** M.', 'Just now', 'KSh 15,000'],
+    ['C*** K.', '2 min ago', 'KSh 8,500'],
+    ['N*** A.', '4 min ago', 'KSh 6,200'],
+    ['R*** O.', '7 min ago', 'KSh 5,000'],
+    ['W*** J.', '11 min ago', 'KSh 3,800'],
+    ['F*** S.', '14 min ago', 'KSh 2,500'],
+    ['L*** P.', '18 min ago', 'KSh 1,700'],
+  ],
+};
+
+function DesktopActivityRail() {
+  const [slide, setSlide] = useState(0);
+  const slides = [
+    { label: 'RECENT WINNERS', title: 'Winning moments', icon: '✦', accent: 'winner', rows: DEMO_ACTIVITY.winners },
+    { label: 'LATEST WITHDRAWALS', title: 'Cash-out activity', icon: '↗', accent: 'withdrawal', rows: DEMO_ACTIVITY.withdrawals },
+  ];
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setSlide((current) => (current + 1) % slides.length), 6500);
+    return () => window.clearInterval(timer);
+  }, [slides.length]);
+
+  const current = slides[slide];
+  return <aside className={`activity-rail activity-rail--${current.accent}`} aria-label="Community activity">
+    <div className="activity-rail__heading">
+      <div><p>{current.label}</p><h3>{current.title}</h3></div>
+      <span className="activity-rail__icon" aria-hidden="true">{current.icon}</span>
+    </div>
+    <div className="activity-rail__list" aria-live="polite">
+      {current.rows.map(([name, detail, amount], index) => <div className="activity-rail__row" key={`${current.accent}-${name}`}>
+        <span className="activity-rail__rank">{index + 1}</span>
+        <span className="activity-rail__person"><strong>{name}</strong><small>{detail}</small></span>
+        <strong className="activity-rail__amount">{amount}</strong>
+      </div>)}
+    </div>
+    <div className="activity-rail__footer">
+      <span>Sample activity</span>
+      <div className="activity-rail__dots" role="group" aria-label="Activity slides">
+        {slides.map((item, index) => <button key={item.accent} type="button" aria-label={`Show ${item.label.toLowerCase()}`} aria-current={slide === index} onClick={() => setSlide(index)} />)}
+      </div>
+    </div>
+  </aside>;
 }
 
 function App() {
@@ -2888,6 +2946,8 @@ function App() {
   const popularFixtureSource = needsIndependentPopularFixtures ? popularUpcomingMatches : matches;
   const popularFixtureMatches = popularFixtureSource.filter((match) => {
     const competition = String(match.competition_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    // Exclude SRL/simulated leagues
+    if (competition.includes('srl') || competition.includes('simulated')) return false;
     return matchStatus(match) !== 'Finished'
       && (competition.includes('premierleague') || competition === 'epl' || competition.includes('seriea') || competition.includes('laliga') || competition.includes('bundesliga') || competition.includes('europa'));
   }).slice(0, 12);
@@ -2955,73 +3015,30 @@ function App() {
   useEffect(() => {
     if ((page !== 'sports' && page !== 'live') || eventsLoading || fixtureLimit >= visibleMatches.length) return undefined;
     const sentinel = fixtureLoadMoreRef.current;
-    if (!sentinel || typeof IntersectionObserver === 'undefined') return undefined;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setFixtureLimit((current) => Math.min(current + PAGE_SIZE, visibleMatches.length));
-      }
-    }, { rootMargin: '250px 0px' });
-    observer.observe(sentinel);
-    return () => observer.disconnect();
+    if (!sentinel) return undefined;
+    const loadNextFixtures = () => {
+      setFixtureLimit((current) => Math.min(current + PAGE_SIZE, visibleMatches.length));
+    };
+    if (typeof IntersectionObserver !== 'undefined') {
+      const observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting || entry.intersectionRatio > 0)) loadNextFixtures();
+      }, { rootMargin: '0px 0px 420px 0px', threshold: 0 });
+      observer.observe(sentinel);
+      return () => observer.disconnect();
+    }
+    const onScroll = () => {
+      const distanceToBottom = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
+      if (distanceToBottom < 420) loadNextFixtures();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, [page, eventsLoading, fixtureLimit, visibleMatches.length]);
 
-  // On mobile, toggle mobile-sports-scroll based on scroll position relative to the hero
+  // Keep mobile sportsbook scrolling on the document instead of nesting a
+  // second locked scroll container inside the page.
   useEffect(() => {
-    if (page !== 'sports') return undefined;
-    let isFixed = false;
-
-    const activate = () => {
-      if (isFixed) return;
-      isFixed = true;
-      document.body.classList.add('mobile-sports-scroll');
-    };
-
-    const deactivate = () => {
-      if (!isFixed) return;
-      isFixed = false;
-      document.body.classList.remove('mobile-sports-scroll');
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    };
-
-    // Page scroll — activate when hero is scrolled past
-    const onPageScroll = () => {
-      if (isFixed) return;
-      const heroEl = document.querySelector('.hero');
-      if (!heroEl) return;
-      if (window.scrollY > heroEl.offsetHeight * 0.6) activate();
-    };
-
-    // Event list scroll — only deactivate when user has scrolled all the way back to top
-    // Use a debounce so small bounces don't trigger it
-    let deactivateTimer = 0;
-    const onListScroll = (event) => {
-      if (!isFixed) return;
-      if (event.currentTarget.scrollTop === 0) {
-        clearTimeout(deactivateTimer);
-        deactivateTimer = setTimeout(deactivate, 300);
-      } else {
-        clearTimeout(deactivateTimer);
-      }
-    };
-
-    window.addEventListener('scroll', onPageScroll, { passive: true });
-
-    // Attach to event list after a short delay to ensure it's rendered
-    let listEl = null;
-    const attachTimer = setTimeout(() => {
-      listEl = document.querySelector('.event-list');
-      if (listEl) listEl.addEventListener('scroll', onListScroll, { passive: true });
-    }, 300);
-
-    document.body.classList.remove('mobile-sports-scroll');
-
-    return () => {
-      window.removeEventListener('scroll', onPageScroll);
-      if (listEl) listEl.removeEventListener('scroll', onListScroll);
-      clearTimeout(attachTimer);
-      clearTimeout(deactivateTimer);
-      document.body.classList.remove('mobile-sports-scroll');
-    };
+    document.body.classList.remove('mobile-sports-scroll', 'mobile-live-scroll');
+    return () => document.body.classList.remove('mobile-sports-scroll', 'mobile-live-scroll');
   }, [page]);
 
   const [countdownNow, setCountdownNow] = useState(Date.now());
@@ -3044,67 +3061,65 @@ function App() {
     return () => window.clearInterval(timer);
   }, [page, heroPaused]);
 
-  // Jackpot carousel auto-play on mobile
+  // Jackpot cards autoplay on mobile. Navigate to a card's actual offset so
+  // near-full-width cards do not jump past the scroll container's max offset.
   useEffect(() => {
-    if (page !== 'jackpots' || window.matchMedia('(min-width: 721px)').matches || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    
+    const mobileQuery = window.matchMedia('(max-width: 720px)');
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (page !== 'jackpots' || !mobileQuery.matches || reducedMotionQuery.matches) return undefined;
+
     const carousel = jackpotCarouselRef.current;
     if (!carousel) return undefined;
-    
-    let timer = null;
-    
-    const startAutoplay = () => {
-      if (timer) return; // Already running
-      
-      const cards = carousel.querySelectorAll('.jackpot-card');
+
+    let activeIndex = 0;
+    let timer = 0;
+    let resumeTimer = 0;
+    let paused = false;
+
+    const getCards = () => [...carousel.querySelectorAll('.jackpot-card')];
+    const scrollToCard = (index) => {
+      const cards = getCards();
       if (cards.length < 2) return;
-      
-      timer = window.setInterval(() => {
-        const currentCards = carousel.querySelectorAll('.jackpot-card');
-        if (currentCards.length === 0) return;
-        
-        const cardWidth = currentCards[0].offsetWidth || 0;
-        const gap = 12;
-        const scrollAmount = cardWidth + gap;
-        const maxScroll = carousel.scrollWidth - carousel.clientWidth;
-        const nextScroll = carousel.scrollLeft + scrollAmount;
-        
-        if (nextScroll >= maxScroll - 10) {
-          carousel.scrollTo({ left: 0, behavior: 'smooth' });
-        } else {
-          carousel.scrollTo({ left: nextScroll, behavior: 'smooth' });
-        }
-      }, 5000);
+      activeIndex = (index + cards.length) % cards.length;
+      const card = cards[activeIndex];
+      const centeredOffset = card.offsetLeft - ((carousel.clientWidth - card.offsetWidth) / 2);
+      const maxScroll = Math.max(0, carousel.scrollWidth - carousel.clientWidth);
+      carousel.scrollTo({ left: Math.max(0, Math.min(centeredOffset, maxScroll)), behavior: 'smooth' });
     };
-    
-    // Try to start immediately
-    startAutoplay();
-    
-    // If cards aren't ready, observe for DOM changes
-    if (!timer) {
-      const observer = new MutationObserver(() => {
-        if (!timer) startAutoplay();
-      });
-      
-      observer.observe(carousel, {
-        childList: true,
-        subtree: true
-      });
-      
-      // Also try again after a delay as fallback
-      const fallbackTimeout = setTimeout(() => {
-        if (!timer) startAutoplay();
-      }, 1000);
-      
-      return () => {
-        observer.disconnect();
-        clearTimeout(fallbackTimeout);
-        if (timer) window.clearInterval(timer);
-      };
-    }
-    
-    return () => {
+    const stopTimer = () => {
       if (timer) window.clearInterval(timer);
+      timer = 0;
+    };
+    const startTimer = () => {
+      stopTimer();
+      if (paused || getCards().length < 2) return;
+      timer = window.setInterval(() => scrollToCard(activeIndex + 1), 5000);
+    };
+    const pauseTemporarily = () => {
+      paused = true;
+      stopTimer();
+      window.clearTimeout(resumeTimer);
+      resumeTimer = window.setTimeout(() => {
+        paused = false;
+        startTimer();
+      }, 8000);
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) stopTimer();
+      else if (!paused) startTimer();
+    };
+
+    carousel.addEventListener('pointerdown', pauseTemporarily, { passive: true });
+    carousel.addEventListener('focusin', pauseTemporarily);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    startTimer();
+
+    return () => {
+      stopTimer();
+      window.clearTimeout(resumeTimer);
+      carousel.removeEventListener('pointerdown', pauseTemporarily);
+      carousel.removeEventListener('focusin', pauseTemporarily);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [page]);
 
@@ -3556,6 +3571,7 @@ function App() {
         )}
       </div>
       {account.signedIn && <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} />}
+      {page === 'sports' && <DesktopActivityRail />}
     </section>}
 
     {page === 'casino' && <section className="casino-section"><div className="casino-banner"><div><p className="eyebrow eyebrow--small">YOUR NEXT FAVORITE GAME</p><h2>Casino games</h2><p>Sign in to launch supported titles securely in this page using your Vyrobet cash balance.</p></div><div className="casino-banner__chips" aria-hidden="true">♠　♦　♣　♥</div></div>
