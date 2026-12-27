@@ -5481,45 +5481,68 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
     
     const homeScore = Number(scoreMatch[1]);
     const awayScore = Number(scoreMatch[2]);
-    const market = String(leg.market || '').toLowerCase();
-    const outcomeKey = String(leg.outcome_key || leg.selection || '').toLowerCase();
+    const totalGoals = homeScore + awayScore;
+    const market = String(leg.market || '').toLowerCase().trim();
+    const selection = String(leg.selection || '').toLowerCase().trim();
+    const outcomeKey = String(leg.outcome_key || '').toLowerCase().trim();
     
-    // 1X2 / Match Winner
-    if (/1x2|match odds|match winner|winner|full.?time result/.test(market)) {
-      const matchResult = homeScore > awayScore ? '1' : homeScore < awayScore ? '2' : 'x';
-      const userPick = outcomeKey === '1' || outcomeKey === 'home' || outcomeKey === String(leg.home_team || '').toLowerCase() ? '1'
-        : outcomeKey === '2' || outcomeKey === 'away' || outcomeKey === String(leg.away_team || '').toLowerCase() ? '2'
-        : outcomeKey === 'x' || outcomeKey === 'draw' ? 'x'
-        : outcomeKey;
-      return userPick === matchResult;
+    // Determine actual match result
+    const matchResult = homeScore > awayScore ? '1' : homeScore < awayScore ? '2' : 'x';
+    
+    // 1X2 / Match Winner / Full Time Result
+    if (/1\s*x\s*2|match\s*odds|match\s*winner|winner|full.?time\s*result|3way|three\s*way/i.test(market)) {
+      // Check outcome_key first, then fall back to selection text
+      let userPick = outcomeKey || selection;
+      
+      // Normalize the pick
+      if (userPick === '1' || /^home/i.test(userPick) || userPick === String(leg.home_team || '').toLowerCase()) {
+        return matchResult === '1';
+      }
+      if (userPick === '2' || /^away/i.test(userPick) || userPick === String(leg.away_team || '').toLowerCase()) {
+        return matchResult === '2';
+      }
+      if (userPick === 'x' || /^draw/i.test(userPick)) {
+        return matchResult === 'x';
+      }
+      
+      // Try to extract from selection text like "Arsenal @ 2.50"
+      if (/1|home/i.test(selection)) return matchResult === '1';
+      if (/2|away/i.test(selection)) return matchResult === '2';
+      if (/x|draw/i.test(selection)) return matchResult === 'x';
+      
+      return null;
     }
     
     // Over/Under
-    if (/over.?under|total goals/.test(market)) {
-      const totalGoals = homeScore + awayScore;
-      const lineMatch = /(\d+(?:\.\d+)?)/.exec(outcomeKey);
+    if (/over.?under|total\s*goals|goals\s*over.?under/i.test(market)) {
+      const lineMatch = /(\d+(?:\.\d+)?)/.exec(outcomeKey || selection);
       if (!lineMatch) return null;
       const line = Number(lineMatch[1]);
       if (totalGoals === line) return null; // Push/void
-      const isOver = /over/.test(outcomeKey);
+      
+      const isOver = /over/i.test(outcomeKey || selection);
       return isOver ? totalGoals > line : totalGoals < line;
     }
     
-    // Both Teams to Score
-    if (/gg|ng|both.*score/.test(market)) {
+    // Both Teams to Score (GG/NG)
+    if (/gg|ng|both.*score|both.*teams.*score/i.test(market)) {
       const bothScored = homeScore > 0 && awayScore > 0;
-      if (outcomeKey.includes('gg') || outcomeKey.includes('yes')) return bothScored;
-      if (outcomeKey.includes('ng') || outcomeKey.includes('no')) return !bothScored;
+      const pick = outcomeKey || selection;
+      if (/gg|yes|both/i.test(pick)) return bothScored;
+      if (/ng|no/i.test(pick)) return !bothScored;
+      return null;
     }
     
-    // Double Chance
-    if (/double chance/.test(market)) {
-      const matchResult = homeScore > awayScore ? '1' : homeScore < awayScore ? '2' : 'x';
-      const picks = outcomeKey.replace(/\s+/g, '').replace(/or/g, '');
-      return picks.includes(matchResult);
+    // Double Chance (1X, 12, X2)
+    if (/double\s*chance/i.test(market)) {
+      const pick = (outcomeKey || selection).replace(/\s+/g, '').replace(/or/gi, '');
+      if (/1x/i.test(pick)) return matchResult === '1' || matchResult === 'x';
+      if (/12/i.test(pick)) return matchResult === '1' || matchResult === '2';
+      if (/x2|2x/i.test(pick)) return matchResult === 'x' || matchResult === '2';
+      return null;
     }
     
-    return null; // Market not supported for evaluation
+    return null; // Market not supported or insufficient data
   };
   
   // Calculate betting statistics
