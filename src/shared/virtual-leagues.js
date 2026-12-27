@@ -124,3 +124,125 @@ export function getVirtualKickoffCountdown(startedAt, now = Date.now()) {
     ? Math.ceil(remaining / 1000)
     : null;
 }
+
+/**
+ * Generate additional betting markets for virtual league fixtures
+ * Returns GG/NG (Both Teams to Score), Over/Under 1.5, and Over/Under 2.5 markets
+ */
+export function generateVirtualAdditionalMarkets(match, seed = 0) {
+  if (!match) return [];
+  
+  // Use match details to create a deterministic seed for odds generation
+  const matchId = String(match.parent_match_id || match.game_id || match.id || '');
+  const baseSeed = seed + matchId.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  
+  // Seeded random number generator
+  let state = (baseSeed >>> 0) || 0x9e3779b9;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  
+  // Extract 1X2 odds to understand match expectations
+  const matchOddsMarket = (match.markets || []).find((m) => 
+    /1\s*x\s*2|match\s*odds/i.test(String(m.odd_type || ''))
+  );
+  
+  let homeOdds = 2.5, drawOdds = 3.2, awayOdds = 2.8;
+  if (matchOddsMarket && Array.isArray(matchOddsMarket.outcomes)) {
+    const outcomes = matchOddsMarket.outcomes;
+    homeOdds = Number(outcomes.find((o) => /^1$|home/i.test(String(o.outcome_key)))?.odd_value) || homeOdds;
+    drawOdds = Number(outcomes.find((o) => /^x$|draw/i.test(String(o.outcome_key)))?.odd_value) || drawOdds;
+    awayOdds = Number(outcomes.find((o) => /^2$|away/i.test(String(o.outcome_key)))?.odd_value) || awayOdds;
+  }
+  
+  // Calculate expected goals based on 1X2 odds (lower odds = more likely to score)
+  const homeStrength = 1 / homeOdds;
+  const awayStrength = 1 / awayOdds;
+  const totalStrength = homeStrength + awayStrength;
+  const avgGoals = 2.5 + (random() * 0.4 - 0.2); // Average 2.3-2.7 goals
+  
+  // Generate realistic odds for additional markets
+  const markets = [];
+  
+  // Both Teams to Score (GG/NG)
+  const bothScoreProbability = 0.5 + (Math.min(homeStrength, awayStrength) / totalStrength) * 0.3;
+  const ggOdds = Math.max(1.3, Math.min(2.5, 1 / bothScoreProbability));
+  const ngOdds = Math.max(1.3, Math.min(3.5, 1 / (1 - bothScoreProbability)));
+  
+  markets.push({
+    sub_type_id: 'virtual_ggng',
+    odd_type: 'Both Teams to Score',
+    specifiers: '',
+    outcomes: [
+      { outcome_id: 'gg', outcome_key: 'Yes', outcome_name: 'Yes (GG)', odd_value: ggOdds.toFixed(2) },
+      { outcome_id: 'ng', outcome_key: 'No', outcome_name: 'No (NG)', odd_value: ngOdds.toFixed(2) },
+    ],
+  });
+  
+  // Over/Under 1.5 Goals
+  const over15Probability = avgGoals > 1.5 ? 0.65 + (random() * 0.15) : 0.45 + (random() * 0.15);
+  const over15Odds = Math.max(1.15, Math.min(2.0, 1 / over15Probability));
+  const under15Odds = Math.max(1.8, Math.min(5.0, 1 / (1 - over15Probability)));
+  
+  markets.push({
+    sub_type_id: 'virtual_ou15',
+    odd_type: 'Over/Under',
+    specifiers: 'total=1.5',
+    outcomes: [
+      { outcome_id: 'over_15', outcome_key: 'Over', outcome_name: 'Over 1.5', odd_value: over15Odds.toFixed(2) },
+      { outcome_id: 'under_15', outcome_key: 'Under', outcome_name: 'Under 1.5', odd_value: under15Odds.toFixed(2) },
+    ],
+  });
+  
+  // Over/Under 2.5 Goals
+  const over25Probability = avgGoals > 2.5 ? 0.52 + (random() * 0.1) : 0.42 + (random() * 0.1);
+  const over25Odds = Math.max(1.4, Math.min(2.8, 1 / over25Probability));
+  const under25Odds = Math.max(1.3, Math.min(2.5, 1 / (1 - over25Probability)));
+  
+  markets.push({
+    sub_type_id: 'virtual_ou25',
+    odd_type: 'Over/Under',
+    specifiers: 'total=2.5',
+    outcomes: [
+      { outcome_id: 'over_25', outcome_key: 'Over', outcome_name: 'Over 2.5', odd_value: over25Odds.toFixed(2) },
+      { outcome_id: 'under_25', outcome_key: 'Under', outcome_name: 'Under 2.5', odd_value: under25Odds.toFixed(2) },
+    ],
+  });
+  
+  return markets;
+}
+
+/**
+ * Settle additional virtual markets based on final score
+ * Returns the outcome for GG/NG, O/U 1.5, and O/U 2.5 markets
+ */
+export function settleVirtualMarket(marketSubtypeId, outcomeKey, homeScore, awayScore) {
+  const home = Number(homeScore) || 0;
+  const away = Number(awayScore) || 0;
+  const totalGoals = home + away;
+  const bothScored = home > 0 && away > 0;
+  
+  switch (marketSubtypeId) {
+    case 'virtual_ggng':
+      // Both Teams to Score
+      if (outcomeKey === 'Yes' || outcomeKey === 'gg') return bothScored;
+      if (outcomeKey === 'No' || outcomeKey === 'ng') return !bothScored;
+      return false;
+    
+    case 'virtual_ou15':
+      // Over/Under 1.5
+      if (outcomeKey === 'Over' || outcomeKey === 'over_15') return totalGoals > 1.5;
+      if (outcomeKey === 'Under' || outcomeKey === 'under_15') return totalGoals < 1.5;
+      return false;
+    
+    case 'virtual_ou25':
+      // Over/Under 2.5
+      if (outcomeKey === 'Over' || outcomeKey === 'over_25') return totalGoals > 2.5;
+      if (outcomeKey === 'Under' || outcomeKey === 'under_25') return totalGoals < 2.5;
+      return false;
+    
+    default:
+      return false;
+  }
+}
