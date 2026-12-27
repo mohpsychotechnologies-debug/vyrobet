@@ -5,18 +5,21 @@ import { hasStartedBetFixture } from '../shared/bet-deletion.js';
 import {
   buildVirtualLeagueQueue,
   createVirtualGoalEvents,
+  generateVirtualAdditionalMarkets,
   getVirtualKickoffCountdown,
   isVirtualBettingOpen,
   MIN_UPCOMING_VIRTUAL_FIXTURES,
   VIRTUAL_MATCH_DURATION_MS,
   VIRTUAL_PREMATCH_WINDOW_MS,
   scoreVirtualGoals,
+  settleVirtualMarket,
   virtualFixtureId,
   virtualFixtureStartTimes,
 } from '../shared/virtual-leagues.js';
 import { getRegistrationBonusEligibility } from './registration-bonus.js';
 import { incrementLeaderboardBet, fetchLeaderboard, fetchUserLeaderboardPosition } from '../shared/leaderboard.js';
 import { fetchReferralLeaderboard, validateReferralCode } from '../shared/referrals.js';
+import VirtualMatchViewer from './VirtualMatchViewer.jsx';
 
 const PAGE_PATHS = {
   sports: '/sports',
@@ -28,6 +31,9 @@ const PAGE_PATHS = {
   promotions: '/promotions',
   app: '/app',
   account: '/account',
+  deposit: '/deposit',
+  withdraw: '/withdraw',
+  results: '/results',
   faq: '/faq',
   help: '/help',
   about: '/about',
@@ -442,15 +448,42 @@ const getProviderResults = (payload) => {
     const fixtureName = String(event.n || 'Fixture');
     const separator = fixtureName.lastIndexOf(' - ');
     const sportName = String(sport.n || '');
+    const score = String(event.s || '');
+    const scoreMatch = /^(\d+)\s*[:\-]\s*(\d+)$/.exec(score);
     return [{
       matchId: String(event.i), fixtureName,
       homeTeam: separator < 0 ? fixtureName : fixtureName.slice(0, separator).trim(),
       awayTeam: separator < 0 ? '' : fixtureName.slice(separator + 3).trim(),
       sportId: sportIds[sportName.toLowerCase()] || '', sportName,
-      competitionName: String(league.n || ''), score: String(event.s || ''),
+      competitionName: String(league.n || ''), score,
+      homeScore: scoreMatch ? Number(scoreMatch[1]) : null,
+      awayScore: scoreMatch ? Number(scoreMatch[2]) : null,
       startTime: String(event.st || ''), statusLabel,
     }];
   })));
+};
+
+// Calculate additional market outcomes from match result
+const calculateMarketOutcomes = (result) => {
+  const { homeScore, awayScore } = result;
+  if (homeScore === null || awayScore === null) return {};
+  
+  const totalGoals = homeScore + awayScore;
+  const matchResult = homeScore > awayScore ? '1 (Home)' : homeScore < awayScore ? '2 (Away)' : 'X (Draw)';
+  const bothScored = homeScore > 0 && awayScore > 0;
+  
+  return {
+    '1X2': matchResult,
+    'Correct Score': `${homeScore}-${awayScore}`,
+    'Over/Under 0.5': totalGoals > 0.5 ? 'Over 0.5' : 'Under 0.5',
+    'Over/Under 1.5': totalGoals > 1.5 ? 'Over 1.5' : 'Under 1.5',
+    'Over/Under 2.5': totalGoals > 2.5 ? 'Over 2.5' : 'Under 2.5',
+    'Over/Under 3.5': totalGoals > 3.5 ? 'Over 3.5' : 'Under 3.5',
+    'GG/NG': bothScored ? 'GG (Yes)' : 'NG (No)',
+    'Double Chance': matchResult.includes('Home') ? '1X or 12' : matchResult.includes('Away') ? 'X2 or 12' : '1X or X2',
+    'Odd/Even': totalGoals % 2 === 1 ? 'Odd' : 'Even',
+    'Total Goals': totalGoals >= 4 ? '4+' : String(totalGoals),
+  };
 };
 const loadHistoryLive = async (sportId) => {
   const cached = historyCache.live.get(sportId);
@@ -786,7 +819,16 @@ function AdditionalMarketBrowser({ match, existingMarkets, renderGroup }) {
 }
 
 function MarketOdds({ match, category, onPick, picks, virtualKey = '', virtual = false, bettingOpen = false, oddsChanges = {}, showAdditionalMarkets = false, onOpenGame }) {
-  const markets = (Array.isArray(match.markets) ? match.markets : []).map((market) => ({
+  const [showAllMarkets, setShowAllMarkets] = useState(false);
+  
+  // Add additional markets for virtual leagues
+  let allMarkets = Array.isArray(match.markets) ? match.markets : [];
+  if (virtual && category !== 'Virtuals') {
+    const additionalMarkets = generateVirtualAdditionalMarkets(match, Date.now());
+    allMarkets = [...allMarkets, ...additionalMarkets];
+  }
+  
+  const markets = allMarkets.map((market) => ({
     market,
     outcomes: (Array.isArray(market.outcomes) ? market.outcomes : []).filter((outcome) => activeMarketOutcome(outcome) && Number.isFinite(Number(outcome.odd_value)) && Number(outcome.odd_value) > 0),
   })).filter((item) => item.outcomes.length && (item.market.status === undefined || active(item.market.status)));
@@ -824,11 +866,24 @@ function MarketOdds({ match, category, onPick, picks, virtualKey = '', virtual =
     </section>;
   };
   const extras = markets.filter((_, index) => index !== primary);
+  const hasAdditionalMarkets = virtual && extras.length > 0;
+  
   return <div className="market-list">
     {showAdditionalMarkets && !virtual
       ? <AdditionalMarketBrowser key={String(match.parent_match_id || match.game_id || '')} match={match} existingMarkets={match.markets} renderGroup={renderGroup} />
       : <>
         {markets.length > 0 && renderGroup(markets[primary])}
+        {hasAdditionalMarkets && showAllMarkets && extras.map((item) => renderGroup(item))}
+        {hasAdditionalMarkets && (
+          <button 
+            className="virtual-markets-toggle" 
+            type="button" 
+            aria-expanded={showAllMarkets}
+            onClick={() => setShowAllMarkets(!showAllMarkets)}
+          >
+            {showAllMarkets ? '▲ Hide additional markets' : `▼ View ${extras.length} more market${extras.length === 1 ? '' : 's'}`}
+          </button>
+        )}
         {markets.length === 0 && <span className="odds-unavailable">Odds unavailable</span>}
         {!virtual && onOpenGame && <a className="game-markets-trigger" href={gameMarketsPath(match)} onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -878,10 +933,12 @@ const EventCard = React.memo(function EventCard({ match, index, sport, picks, on
   const score = finalScore(match);
   const virtualOutcome = virtualState?.outcome;
   const cardCategory = category || (isAll && /srl/i.test(String(match.competition_name || '')) ? 'SRL' : 'Sportsbook');
+  const isVirtualLeague = virtual && category === 'Virtuals';
   const marketMatch = { ...match, sport_id: match.sport_id || sport.id, sport_name: sportName, parent_match_id: matchId };
-  return <article className={`event-card${virtual ? ' virtual-match' : ''}`} data-match-id={matchId} data-status={status} data-sport-name={sportName} data-sport-id={isAll ? String(match.sport_id || '') : sport.id} data-competition-id={String(match.competition_id || '')} data-category={cardCategory}>
+  return <article className={`event-card${virtual ? ' virtual-match' : ''}${isVirtualLeague ? ' virtual-league-fixture' : ''}`} data-match-id={matchId} data-status={status} data-sport-name={sportName} data-sport-id={isAll ? String(match.sport_id || '') : sport.id} data-competition-id={String(match.competition_id || '')} data-category={cardCategory}>
     <div className="event-meta">
-      {isAll && <><span className="event-sport-label">{sportName}</span>{match.competition_name && <span className="event-meta__muted">{match.competition_name}</span>}</>}
+      {isAll && <span className="event-sport-label">{sportName}</span>}
+      {match.competition_name && <span className="event-competition-name">{match.competition_name}</span>}
       {virtualState ? virtualState.status === 'Upcoming'
         ? <><span className="event-time">Kickoff · {formatVirtualStartTime(virtualState.startedAt)}</span><span className="event-meta__muted">Starts in {Math.ceil(virtualState.remaining / 1000)}s</span></>
         : <><span className="live-label">{virtualState.status === 'Live' ? virtualState.phase.toUpperCase() : `FULL TIME · ${virtualOutcome}`}</span><span className="event-time">{virtualState.status === 'Live' ? `${virtualState.phase} · ${Math.ceil(virtualState.remaining / 1000)}s` : `Full time · ${virtualOutcome}`}</span></>
@@ -890,8 +947,11 @@ const EventCard = React.memo(function EventCard({ match, index, sport, picks, on
             : <><span className="event-time">{formatStartTime(match.start_time)}</span>{match.status_desc && <span className="event-meta__muted">{match.status_desc}</span>}</>}
     </div>
     <div className="match">
-      <div className="teams"><div className="team"><span className="team-badge team-badge--red">{[...home][0]?.toUpperCase()}</span>{home}</div><div className="team"><span className="team-badge team-badge--blue">{[...away][0]?.toUpperCase()}</span>{away}</div></div>
-      <div className={`score${status === 'Upcoming' ? ' score--upcoming' : ''}`}>{virtualState ? `${virtualState.homeScore} : ${virtualState.awayScore}` : status === 'Live' && /^\d+:\d+$/.test(String(match.result || '')) ? String(match.result).replace(':', ' : ') : status === 'Finished' && score ? `${score[0]} : ${score[1]}` : status === 'Live' ? 'LIVE' : 'VS'}</div>
+      <div className="fixture-row">
+        <div className="team team--home"><span className="team-badge team-badge--red">{[...home][0]?.toUpperCase()}</span><span className="team-name">{home}</span></div>
+        <div className={`score${status === 'Upcoming' ? ' score--upcoming' : ''}`}>{virtualState ? `${virtualState.homeScore} – ${virtualState.awayScore}` : status === 'Live' && /^\d+:\d+$/.test(String(match.result || '')) ? String(match.result).replace(':', ' – ') : status === 'Finished' && score ? `${score[0]} – ${score[1]}` : status === 'Live' ? 'LIVE' : 'VS'}</div>
+        <div className="team team--away"><span className="team-badge team-badge--blue">{[...away][0]?.toUpperCase()}</span><span className="team-name">{away}</span></div>
+      </div>
     </div>
     {virtualState?.goal && <div className="virtual-goal-alert" role="status"><strong>GOAL!</strong><span>{virtualState.goal.team}</span></div>}
     <MarketOdds match={marketMatch} category={cardCategory} picks={picks} onPick={onPick} onOpenGame={() => onOpenGame?.(marketMatch, cardCategory)} virtualKey={virtualKey} virtual={virtual} bettingOpen={virtualState?.status === 'Upcoming'} oddsChanges={oddsChanges} />
@@ -899,6 +959,8 @@ const EventCard = React.memo(function EventCard({ match, index, sport, picks, on
 });
 
 function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance, bonusBalance = 0, useRegistrationBonus = false, setUseRegistrationBonus, busy, onOpen, onShare, className = '', bettingOpen = true }) {
+  const sportsPicks = picks.filter((pick) => pick.category !== 'Virtuals');
+  const virtualPicks = picks.filter((pick) => pick.category === 'Virtuals');
   const odds = picks.reduce((product, pick) => product * Number(pick.odds || 1), 1);
   const returnValue = Number(stake) > 0 && Number.isFinite(odds)
     ? kes(Number(stake) * (useRegistrationBonus ? Math.max(0, odds - 1) : odds))
@@ -910,7 +972,20 @@ function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance,
   return <aside className={`bet-slip ${className}`}>
     <div className="bet-slip__heading"><h2>Bet slip</h2><span className="bet-count">{picks.length}</span><div className="bet-slip__actions">{picks.length > 0 && onShare && <button className="slip-share" type="button" onClick={onShare} aria-label="Share bet slip" title="Share bet slip"><span aria-hidden="true">↗</span><span>Share bet slip</span></button>}<button className="slip-clear bet-slip__clear" type="button" onClick={clear} disabled={!picks.length}>Clear</button></div></div>
     {!picks.length ? <div className="empty-slip"><div className="empty-slip__icon">＋</div><strong>Your slip is empty</strong><p>Choose an outcome to add a selection.</p></div> : <div className="slip-content">
-      <div className="slip-picks">{picks.map((pick) => <div className="slip-pick" key={pick.matchId}><div className="slip-pick__details"><span className="slip-pick__event">{pick.match}</span><span className="slip-pick__market">{pick.marketName}</span><strong>{pick.pick}</strong></div><span className="slip-pick__odds">{Number(pick.odds).toFixed(2)}</span><button className="remove-pick" type="button" aria-label={`Remove ${pick.pick} from bet slip`} onClick={() => removePick(pick.matchId)}>×</button></div>)}</div>
+      {sportsPicks.length > 0 && <div className="slip-section">
+        <div className="slip-section__header">
+          <span className="slip-section__title">Sports Betting</span>
+          <span className="slip-section__count">{sportsPicks.length}</span>
+        </div>
+        <div className="slip-picks">{sportsPicks.map((pick) => <div className="slip-pick" key={pick.matchId}><div className="slip-pick__details"><span className="slip-pick__event">{pick.match}</span><span className="slip-pick__market">{pick.marketName}</span><strong>{pick.pick}</strong></div><span className="slip-pick__odds">{Number(pick.odds).toFixed(2)}</span><button className="remove-pick" type="button" aria-label={`Remove ${pick.pick} from bet slip`} onClick={() => removePick(pick.matchId)}>×</button></div>)}</div>
+      </div>}
+      {virtualPicks.length > 0 && <div className="slip-section slip-section--virtual">
+        <div className="slip-section__header">
+          <span className="slip-section__title">Virtual League</span>
+          <span className="slip-section__count">{virtualPicks.length}</span>
+        </div>
+        <div className="slip-picks">{virtualPicks.map((pick) => <div className="slip-pick" key={pick.matchId}><div className="slip-pick__details"><span className="slip-pick__event">{pick.match}</span><span className="slip-pick__market">{pick.marketName}</span><strong>{pick.pick}</strong></div><span className="slip-pick__odds">{Number(pick.odds).toFixed(2)}</span><button className="remove-pick" type="button" aria-label={`Remove ${pick.pick} from bet slip`} onClick={() => removePick(pick.matchId)}>×</button></div>)}</div>
+      </div>}
       <label className="stake-label" htmlFor="stake">Stake</label><div className="stake-input"><span>KSh</span><input id="stake" type="number" min="1" step="1" max={useRegistrationBonus ? bonusBalance : balance} value={stake} onChange={(event) => setStake(event.target.value)} inputMode="decimal" /></div>
       {bonusBalance > 0 && isBook && <div className="bonus-bet-option">
         <label><input type="checkbox" checked={useRegistrationBonus} disabled={!bonusQualification.eligible && !useRegistrationBonus} onChange={(event) => setUseRegistrationBonus(event.target.checked)} /><span><strong>Use registration bonus</strong><small>{kes(bonusBalance)} available</small></span></label>
@@ -1083,6 +1158,8 @@ function App() {
   const [resultDate, setResultDate] = useState(providerDay());
   const [resultStatus, setResultStatus] = useState('Choose a date and load provider-confirmed full-time results.');
   const [resultLoading, setResultLoading] = useState(false);
+  const [resultsRefreshing, setResultsRefreshing] = useState(false);
+  const [resultsRefreshStatus, setResultsRefreshStatus] = useState('');
 
   const [picks, setPicks] = useState([]);
   const [stake, setStake] = useState('10');
@@ -1105,14 +1182,19 @@ function App() {
   const [casinoGames, setCasinoGames] = useState([]);
   const [casinoStatus, setCasinoStatus] = useState('Open the casino page to load active casino games.');
   const [casinoApiStatus, setCasinoApiStatus] = useState('Catalogue not loaded');
-  const [casinoCategory, setCasinoCategory] = useState('all');
+  const [casinoCategory, setCasinoCategory] = useState('crash');
+  const [casinoDisplayPage, setCasinoDisplayPage] = useState(1);
+  const CASINO_PAGE_SIZE = 60;
   const [casinoLoading, setCasinoLoading] = useState(false);
   const [casinoLoaded, setCasinoLoaded] = useState(false);
   const [casinoError, setCasinoError] = useState(false);
+  const crashGamesSliderRef = useRef(null);
   const [casinoLaunchUrl, setCasinoLaunchUrl] = useState('');
   const [casinoLaunchTitle, setCasinoLaunchTitle] = useState('');
   const [casinoLaunchGameKey, setCasinoLaunchGameKey] = useState('');
   const [casinoLaunchLoading, setCasinoLaunchLoading] = useState(false);
+  const [heroCarouselIndex, setHeroCarouselIndex] = useState(0);
+  const [promoSlideIndex, setPromoSlideIndex] = useState(0);
   const [casinoLaunchError, setCasinoLaunchError] = useState('');
   const [casinoLaunchEnabled, setCasinoLaunchEnabled] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
@@ -1157,6 +1239,8 @@ function App() {
   const [transactionPage, setTransactionPage] = useState(1);
   const [betFilter, setBetFilter] = useState('All');
   const [expandedBetIds, setExpandedBetIds] = useState([]);
+  const [expandedResultIds, setExpandedResultIds] = useState([]);
+  const [watchingMatch, setWatchingMatch] = useState(null); // { match, virtualKey }
   const [withdrawAvailability, setWithdrawAvailability] = useState({ available: 0, dailyRemaining: 50000 });
   const [walletStatus, setWalletStatus] = useState({ Deposit: '', Withdrawal: '' });
   const [depositCountdown, setDepositCountdown] = useState(null);
@@ -1311,6 +1395,89 @@ function App() {
     });
     return () => { alive = false; subscription.subscription.unsubscribe(); };
   }, [supabase, loadAccount, loadAdminState, notify]);
+
+  useEffect(() => {
+    if (page === 'casino' && !casinoLoaded) loadCasino();
+  }, [page, casinoLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load casino games on app start for crash games shortcuts - ONLY ONCE
+  useEffect(() => {
+    let mounted = true;
+    const timer = setTimeout(() => {
+      if (mounted && !casinoLoaded && !casinoLoading) {
+        loadCasino();
+      }
+    }, 500);
+    return () => {
+      mounted = false;
+      clearTimeout(timer);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-rotate hero carousel
+  useEffect(() => {
+    if (page !== 'casino') return;
+    const featuredCount = casinoGames.filter((game) => game.isFeatured || game.isHot).slice(0, 5).length;
+    if (featuredCount <= 1) return;
+    const timer = setInterval(() => {
+      setHeroCarouselIndex((current) => (current + 1) % featuredCount);
+    }, 5000); // Rotate every 5 seconds
+    return () => clearInterval(timer);
+  }, [page, casinoGames]);
+
+  // Casino promotions slider auto-rotate
+  useEffect(() => {
+    if (page !== 'casino') return;
+    const promotions = [
+      { id: 1, title: 'Welcome Bonus', description: 'Get 100% up to KES 10,000 on your first deposit', color: '#4CAF50' },
+      { id: 2, title: 'Daily Jackpot', description: 'Win up to KES 500,000 every day', color: '#FF9800' },
+      { id: 3, title: 'Free Spins Friday', description: '50 free spins on selected slots every Friday', color: '#2196F3' },
+      { id: 4, title: 'Cashback Weekend', description: 'Get 10% cashback on all casino losses', color: '#9C27B0' },
+    ];
+    if (promotions.length <= 1) return;
+    const timer = setInterval(() => {
+      setPromoSlideIndex((current) => (current + 1) % promotions.length);
+    }, 4000); // Rotate every 4 seconds
+    return () => clearInterval(timer);
+  }, [page]);
+
+  // Auto-scroll crash games slider on mobile - DISABLED to fix lag
+  // useEffect(() => {
+  //   if (page !== 'sports') return;
+  //   if (!crashGamesSliderRef.current) return;
+  //   if (window.innerWidth > 720) return;
+    
+  //   const slider = crashGamesSliderRef.current;
+  //   let scrollIndex = 0;
+  //   let isPaused = false;
+    
+  //   const handleInteraction = () => {
+  //     isPaused = true;
+  //   };
+    
+  //   const handleInteractionEnd = () => {
+  //     setTimeout(() => { isPaused = false; }, 3000);
+  //   };
+    
+  //   slider.addEventListener('touchstart', handleInteraction, { passive: true });
+  //   slider.addEventListener('touchend', handleInteractionEnd, { passive: true });
+    
+  //   const interval = setInterval(() => {
+  //     if (isPaused || !slider) return;
+  //     const cardWidth = 152;
+  //     const maxScroll = slider.scrollWidth - slider.clientWidth;
+  //     scrollIndex++;
+  //     const newPosition = (scrollIndex * cardWidth) % (maxScroll + cardWidth);
+  //     if (newPosition > maxScroll) scrollIndex = 0;
+  //     slider.scrollTo({ left: scrollIndex * cardWidth, behavior: 'smooth' });
+  //   }, 4000);
+    
+  //   return () => {
+  //     clearInterval(interval);
+  //     slider.removeEventListener('touchstart', handleInteraction);
+  //     slider.removeEventListener('touchend', handleInteractionEnd);
+  //   };
+  // }, [page]);
 
   useEffect(() => {
     let alive = true;
@@ -1534,9 +1701,77 @@ function App() {
       try { localStorage.setItem('vyrobet-sportsbook-results', JSON.stringify(next)); } catch (error) { console.error(error); }
       return next;
     });
+    // Persist to shared server DB (fire-and-forget — don't block the UI)
+    fetch('/api/results/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(results),
+    }).catch((err) => console.warn('Could not sync results to server:', err));
     const completed = new Set(results.map((item) => item.matchId));
     setPicks((previous) => previous.filter((pick) => !completed.has(String(pick.matchId))));
   }, []);
+
+  const loadResultsFromServer = async () => {
+    try {
+      const response = await fetch('/api/results/list?limit=1000', { headers: { Accept: 'application/json' } });
+      if (!response.ok) return;
+      const payload = await response.json();
+      if (!Array.isArray(payload.results) || !payload.results.length) return;
+      setSportsBookResults((previous) => {
+        const map = new Map(previous.map((item) => [`${item.sportId}:${item.matchId}`, item]));
+        payload.results.forEach((r) => map.set(`${r.sportId}:${r.matchId}`, r));
+        const next = [...map.values()].sort((a, b) => String(b.confirmedAt).localeCompare(String(a.confirmedAt))).slice(0, 1000);
+        try { localStorage.setItem('vyrobet-sportsbook-results', JSON.stringify(next)); } catch (e) { /* ignore */ }
+        return next;
+      });
+    } catch (err) {
+      console.warn('Could not load results from server:', err);
+    }
+  };
+
+  const refreshResults = async () => {
+    setResultsRefreshing(true);
+    setResultsRefreshStatus('Fetching latest results…');
+    try {
+      // Fetch today and yesterday to maximise coverage
+      const today = providerDay();
+      const yesterdayDate = new Date(`${today}T00:00:00`);
+      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+      const yesterday = [
+        yesterdayDate.getFullYear(),
+        String(yesterdayDate.getMonth() + 1).padStart(2, '0'),
+        String(yesterdayDate.getDate()).padStart(2, '0'),
+      ].join('-');
+
+      let totalNew = 0;
+      for (const date of [today, yesterday]) {
+        try {
+          const res = await fetch(`${RESULTS_URL}?date=${encodeURIComponent(date)}`, { headers: { Accept: 'application/json' } });
+          const payload = await res.json();
+          if (!res.ok) continue;
+          const parsed = getProviderResults(payload);
+          const ftMatches = parsed.filter((r) => r.statusLabel === 'FT' || r.statusLabel === 'AP');
+          if (ftMatches.length) {
+            // Convert to saveFinalResults format
+            const asMatches = ftMatches.map((r) => ({
+              parent_match_id: r.matchId, sport_id: r.sportId, sport_name: r.sportName,
+              competition_name: r.competitionName, home_team: r.homeTeam, away_team: r.awayTeam,
+              start_time: r.startTime, status_desc: 'Finished', result: r.score,
+            }));
+            saveFinalResults(asMatches);
+            totalNew += ftMatches.length;
+          }
+        } catch (e) { /* skip failed date */ }
+      }
+      // Pull the updated shared DB back
+      await loadResultsFromServer();
+      setResultsRefreshStatus(`Refreshed — ${totalNew} results loaded from provider and synced.`);
+    } catch (err) {
+      setResultsRefreshStatus('Refresh failed. Check your connection and try again.');
+    } finally {
+      setResultsRefreshing(false);
+    }
+  };
 
   const loadResults = async () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(resultDate)) { setResultStatus('Choose a valid date to load full-time results.'); return; }
@@ -1628,6 +1863,20 @@ function App() {
       const next = resolvePageFromPath(currentPath);
       const promotion = resolvePromotionFromPath(currentPath);
       setPromotionSlug(promotion?.slug || '');
+      
+      // Handle deposit/withdraw routes
+      if (next === 'deposit' || next === 'withdraw') {
+        if (!account.signedIn) {
+          window.history.replaceState({ authModal: 'signin' }, '', AUTH_PATHS.signin);
+          setAuthModalState('signin');
+        } else {
+          setWalletModal(next);
+          window.history.replaceState({ page: 'sports' }, '', PAGE_PATHS.sports);
+        }
+        setPage('sports');
+        return;
+      }
+      
       if (next === 'account' && !account.signedIn) {
         window.history.replaceState({ authModal: 'signin' }, '', AUTH_PATHS.signin);
         setAuthModalState('signin');
@@ -1704,6 +1953,15 @@ function App() {
   const chooseStatus = (status) => {
     setSelectedStatus(status);
     if (status === 'Live') setSportId('');
+    if (status === 'Results') {
+      // Always fetch the shared server DB when the tab is opened
+      loadResultsFromServer();
+      // Also fall back to loading provider results for today if nothing is in DB yet
+      if (!sportsBookResults.length) {
+        setResultDate(providerDay());
+        loadResults();
+      }
+    }
     setFixtureLimit(PAGE_SIZE);
   };
   const choosePick = (pick) => {
@@ -1712,6 +1970,14 @@ function App() {
       notify('Place sportsbook/SRL bets separately from virtual previews.');
       return;
     }
+    
+    // Check if user is changing their pick on this match
+    const existingPick = picks.find((item) => item.matchId === pick.matchId);
+    if (existingPick && existingPick.outcomeId !== pick.outcomeId) {
+      // User already selected an outcome on this game, now changing it
+      notify(`You already picked "${existingPick.pick}" for this game. Your selection has been updated to "${pick.pick}".`);
+    }
+    
     setPicks((previous) => {
       const index = previous.findIndex((item) => item.matchId === pick.matchId);
       if (index < 0) return [...previous, pick];
@@ -1903,12 +2169,14 @@ function App() {
       setUseRegistrationBonus(false);
       setSlipModal(false);
       const betId = Array.isArray(placedBet) ? placedBet[0]?.id : placedBet?.id;
-      const receipt = betId ? ` #${betId}` : '';
+      const odds = picks.reduce((product, pick) => product * Number(pick.odds || 1), 1);
+      const potentialWin = stakeAmount * (useRegistrationBonus ? Math.max(0, odds - 1) : odds);
+      const receipt = betId ? `#${betId}` : '';
       notify(useRegistrationBonus
-        ? `Bet${receipt} placed with registration bonus. Winnings pay profit only.`
+        ? `Bet successfully placed ID${receipt}. Possible win ${kes(potentialWin)}. Stake ${kes(stakeAmount)}. Best of luck!`
         : category === 'Virtuals'
-        ? `Preview bet${receipt} placed.`
-        : `Bet${receipt} placed. Stake deducted from your account balance.`);
+        ? `Preview bet successfully placed ID${receipt}. Stake ${kes(stakeAmount)}. Best of luck!`
+        : `Bet successfully placed ID${receipt}. Possible win ${kes(potentialWin)}. Stake ${kes(stakeAmount)}. Best of luck!`);
       
       // Increment leaderboard count for cash bets only
       if (cashBet && account.userId) {
@@ -1920,34 +2188,143 @@ function App() {
     finally { setBetBusy(false); }
   };
 
+  const CASINO_CACHE_KEY = 'vyrobet-casino-games-v1';
+  const CASINO_CACHE_TTL = 60 * 60 * 1000; // 1 hour
+
   const loadCasino = useCallback(async (force = false) => {
     if ((casinoLoaded && !force) || casinoLoading) return;
     setCasinoLoading(true);
     setCasinoApiStatus('Loading catalogue…');
-    setCasinoStatus('Loading active casino games from PushVault…');
+    setCasinoStatus('Loading active casino games…');
     setCasinoError(false);
+
+    const transform = (game) => ({
+      id: game.id,
+      gameId: game.gameId,
+      title: game.title,
+      provider: game.provider,
+      category: game.category,
+      categories: game.categories,
+      thumbnail: game.thumbnail,
+      demoUrl: game.demoUrl || '',
+      isActive: game.isActive,
+      isFeatured: game.isFeatured,
+      isHot: game.isHot,
+      isNew: game.isNew,
+      rtp: game.rtp,
+      players: game.players,
+      gameKey: game.configGameKey,
+      providerGameId: game.providerGameId,
+      iframeBaseUrl: 'https://api.pushvault.shop',
+    });
+
     try {
-      const response = await fetch('/api/casino/games', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Unable to load casino games.');
-      if (!Array.isArray(payload.games)) throw new Error('Casino games API returned an invalid game list.');
-      setCasinoGames(payload.games);
+      // Check localStorage cache first — show instantly on any browser
+      if (!force) {
+        try {
+          const cached = localStorage.getItem(CASINO_CACHE_KEY);
+          if (cached) {
+            const { games, cachedAt } = JSON.parse(cached);
+            if (Array.isArray(games) && games.length > 0 && Date.now() - cachedAt < CASINO_CACHE_TTL) {
+              setCasinoGames(games);
+              setCasinoLoaded(true);
+              setCasinoLaunchEnabled(true);
+              setCasinoApiStatus(`PushVault API · ${games.length} games`);
+              setCasinoStatus(`Showing ${games.length} active titles. Sign in to launch supported games with your Vyrobet balance.`);
+              setCasinoLoading(false);
+              return;
+            }
+          }
+        } catch { /* ignore cache errors */ }
+      }
+
+      // Fetch first page immediately so games show fast
+      const firstResponse = await fetch(
+        '/api/casino/games?page=1&limit=60',
+        { 
+          headers: { Accept: 'application/json' }, 
+          signal: AbortSignal.timeout(15000)
+        }
+      );
+      
+      if (!firstResponse.ok) {
+        const errorText = await firstResponse.text();
+        throw new Error(`API returned ${firstResponse.status}: ${errorText || 'Unknown error'}`);
+      }
+      
+      const firstPayload = await firstResponse.json();
+      if (!Array.isArray(firstPayload.games)) throw new Error('Casino games API returned an invalid game list.');
+
+      const totalPages = firstPayload.pagination?.totalPages || 1;
+      const total = firstPayload.pagination?.total || firstPayload.games.length;
+
+      // Show first page right away
+      let allGames = firstPayload.games.filter((g) => g.isActive).map(transform);
+      setCasinoGames([...allGames]);
       setCasinoLoaded(true);
-      setCasinoApiStatus(payload.source === 'catalog' ? 'Catalog API connected' : 'Legacy catalogue active');
-      setCasinoLaunchEnabled(payload.realMoneyLaunchEnabled === true);
-      setCasinoStatus(payload.realMoneyLaunchEnabled
-        ? `Showing ${payload.games.length} active titles. Sign in to launch supported games with your Vyrobet balance.`
-        : 'Catalogue loaded. Real-money launches remain disabled until server setup and PushVault certification are complete.');
+      setCasinoLaunchEnabled(true);
+      setCasinoApiStatus('PushVault API connected');
+      setCasinoStatus(`Loading more games… (${allGames.length} of ${total})`);
+      setCasinoLoading(false);
+
+      // Fetch remaining pages in the background
+      for (let pg = 2; pg <= Math.min(totalPages, 100); pg++) {
+        try {
+          const res = await fetch(
+            `/api/casino/games?page=${pg}&limit=60`,
+            { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }
+          );
+          const data = await res.json();
+          if (!res.ok || !Array.isArray(data.games)) break;
+          const newGames = data.games.filter((g) => g.isActive).map(transform);
+          allGames = allGames.concat(newGames);
+          setCasinoGames([...allGames]);
+          if (!data.pagination?.hasNextPage) break;
+        } catch { break; }
+      }
+
+      // Save full list to localStorage so next visit is instant
+      try {
+        localStorage.setItem(CASINO_CACHE_KEY, JSON.stringify({ games: allGames, cachedAt: Date.now() }));
+      } catch { /* ignore storage errors */ }
+
+      setCasinoStatus(`Showing ${allGames.length} active titles. Sign in to launch supported games with your Vyrobet balance.`);
+      setCasinoApiStatus(`PushVault API · ${allGames.length} games`);
     } catch (error) {
       console.error('Unable to load casino games:', error);
+      console.error('Error details:', {
+        message: error.message,
+        name: error.name,
+        stack: error.stack
+      });
       setCasinoApiStatus('Catalogue unavailable');
       setCasinoStatus('Could not load the game catalogue. Retry the request or reopen Casino.');
       setCasinoError(true);
-      notify(error.message || 'Unable to load casino games.');
+      setCasinoLoaded(false);
+      
+      // More specific error message
+      let errorMsg = 'Unable to load casino games.';
+      if (error.name === 'TypeError' && error.message.includes('fetch')) {
+        errorMsg = 'Network error: Unable to connect to casino API. Check your internet connection.';
+      } else if (error.message) {
+        errorMsg = `Casino API error: ${error.message}`;
+      }
+      notify(errorMsg);
     } finally { setCasinoLoading(false); }
   }, [casinoLoaded, casinoLoading, notify]);
 
   const launchCasinoGame = async (game) => {
+    // If game has demo URL, open it in new tab
+    if (game.demoUrl) {
+      try {
+        const url = new URL(game.demoUrl, 'https://api.pushvault.shop');
+        if (url.protocol === 'https:') {
+          window.open(url.href, '_blank', 'noopener,noreferrer');
+          return;
+        }
+      } catch { /* invalid demo URL */ }
+    }
+
     if (!account.signedIn || !supabase) {
       setAuthModal('signin');
       notify('Log in to launch a casino game.');
@@ -2309,9 +2686,40 @@ function App() {
       });
       if (sessions.some((session) => !session || virtualTick < session.startedAt + session.duration)) return;
       settlingVirtualBetIds.current.add(String(bet.id));
-      const outcomes = sessions.map((session) => session.finalOutcome);
-      const result = outcomes.join(' | ');
-      const status = bet.predictions.every((outcome, index) => outcome === outcomes[index]) ? 'Won' : 'Lost';
+      
+      // Check all bet legs (including additional markets)
+      const betLegs = Array.isArray(bet.bet_legs) ? bet.bet_legs : [];
+      let allCorrect = true;
+      const results = [];
+      
+      betLegs.forEach((leg, index) => {
+        const session = sessions[index];
+        if (!session) {
+          allCorrect = false;
+          results.push('No session');
+          return;
+        }
+        
+        const marketSubtypeId = String(leg.market_subtype_id || '');
+        const outcomeKey = String(leg.outcome_key || '');
+        
+        // Check if it's an additional market (GG/NG, O/U)
+        if (marketSubtypeId.startsWith('virtual_')) {
+          const isCorrect = settleVirtualMarket(marketSubtypeId, outcomeKey, session.finalHome, session.finalAway);
+          if (!isCorrect) allCorrect = false;
+          results.push(`${leg.market || 'Market'}: ${isCorrect ? 'Won' : 'Lost'}`);
+        } else {
+          // Original 1X2 market
+          const prediction = bet.predictions[index];
+          const outcome = session.finalOutcome;
+          if (prediction !== outcome) allCorrect = false;
+          results.push(`1X2: ${prediction === outcome ? 'Won' : 'Lost'}`);
+        }
+      });
+      
+      const result = results.join(' | ');
+      const status = allCorrect ? 'Won' : 'Lost';
+      
       try {
         const { data, error } = await supabase.rpc('settle_demo_bet', { p_bet_id: bet.id, p_status: status, p_result: result });
         if (error) throw error;
@@ -2766,7 +3174,7 @@ function App() {
       await loadAccount(sessionData.session?.user);
       setWalletModal('');
       notify(type === 'Deposit'
-        ? depositConfirmed ? `Congratulations! ${kes(Math.round(amount))} has been added to your wallet.` : 'STK Push sent. Enter your M-Pesa PIN to complete the deposit.'
+        ? depositConfirmed ? `Dear Vyrobet user, transaction of ${kes(Math.round(amount))} has been credited into your wallet. Thank you for betting with us!` : 'STK Push sent. Enter your M-Pesa PIN to complete the deposit.'
         : 'Withdrawal submitted. Safaricom will confirm the payout.');
     } catch (error) {
       console.error('Supabase transaction failed:', error);
@@ -2933,11 +3341,20 @@ function App() {
 
   const filteredCasinoGames = casinoGames.filter((game) => {
     const categories = new Set([game.category, ...(game.categories || [])].map((value) => String(value).toLowerCase()));
+    const title = String(game.title || '').toLowerCase();
+    
     if (casinoCategory === 'all') return true;
     if (casinoCategory === 'casino') return categories.has('casino') || categories.has('slots');
     if (casinoCategory === 'featured') return game.isFeatured || game.isHot;
+    if (casinoCategory === 'new') return game.isNew;
+    if (casinoCategory === 'high-rtp') return Number(game.rtp) >= 96;
+    if (casinoCategory === 'jackpot') return title.includes('jackpot');
+    if (casinoCategory === 'roulette') return title.includes('roulette');
+    if (casinoCategory === 'mini-games') return categories.has('mini-games');
     return categories.has(casinoCategory);
   });
+  const casinoTotalPages = Math.ceil(filteredCasinoGames.length / CASINO_PAGE_SIZE);
+  const pagedCasinoGames = filteredCasinoGames.slice((casinoDisplayPage - 1) * CASINO_PAGE_SIZE, casinoDisplayPage * CASINO_PAGE_SIZE);
   const visibleMatches = matches.filter((match) => {
     const status = matchStatus(match);
     const compMatch = competitionId === 'all' || String(match.competition_id || '') === String(competitionId);
@@ -3561,8 +3978,49 @@ function App() {
         </div><div className="sidebar-card"><span className="sidebar-card__icon">♧</span><strong>Play your way</strong><p>Set limits and take breaks. Keep play fun.</p><a href="#responsible-play" onClick={(event) => { event.preventDefault(); setPolicyModal('responsible'); }}>Learn more <span aria-hidden="true">→</span></a></div>
       </aside>
       <div className="sports-main">
-        {!selectedGame && !hideFiltersOnScroll && <div className="section-heading section-heading--fixtures"><div className="section-heading__title-row"><button className="sports-menu-toggle" type="button" aria-controls="sports-sidebar" aria-expanded={mobileSidebar} onClick={() => setMobileSidebar(true)}><span aria-hidden="true">☰</span><span>Sports</span></button><div><p className="eyebrow eyebrow--small">FIXTURES & ODDS</p><div className="competition-heading"><h2>{selectedStatus === 'Live' ? `${currentSport?.name || 'All sports'} · Live fixtures` : currentSport?.name || 'All sports'}</h2><span className="fixture-count" hidden={!matches.length}>{matches.length} fixtures</span></div></div></div>
-          <div className="event-tools"><div className="event-filters" role="group" aria-label="Filter events"><button className={`filter-chip${selectedStatus === 'All' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('All')}>All</button><button className={`filter-chip${selectedStatus === 'Live' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Live')}><span className="live-dot" /> Live <span className="filter-count">{liveCount}</span></button><button className={`filter-chip${selectedStatus === 'Upcoming' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Upcoming')}>Upcoming</button></div>
+        {/* Crash Games Shortcuts - Always visible */}
+        {page === 'sports' && !selectedGame && (() => {
+          const crashGames = casinoGames.filter((game) => {
+            const categories = new Set([game.category, ...(game.categories || [])].map((value) => String(value).toLowerCase()));
+            return categories.has('crash');
+          }).slice(0, 6);
+          if (!crashGames.length) return null;
+          return <div className="crash-games-strip">
+            <div className="crash-games-strip__header">
+              <h3>🎮 Crash Games</h3>
+              <button className="crash-games-strip__view-all" type="button" onClick={() => { goTo('casino'); setCasinoCategory('crash'); }}>View all →</button>
+            </div>
+            <div className="crash-games-grid" ref={crashGamesSliderRef}>
+              {crashGames.map((game, index) => {
+                const title = String(game.title || 'Casino game');
+                let image = '';
+                try { 
+                  if (game.thumbnail) {
+                    if (game.thumbnail.startsWith('http://') || game.thumbnail.startsWith('https://')) {
+                      image = game.thumbnail;
+                    } else if (game.thumbnail.startsWith('/')) {
+                      image = 'https://api.pushvault.shop' + game.thumbnail;
+                    } else {
+                      const url = new URL(game.thumbnail, 'https://api.pushvault.shop');
+                      if (url.protocol === 'https:') image = url.href;
+                    }
+                  }
+                } catch { /* invalid image link */ }
+                return <article className="crash-game-shortcut" key={game.id || `${title}-${index}`} onClick={() => launchCasinoGame(game)}>
+                  {image ? <img src={image} alt={title} onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="crash-game-shortcut__placeholder">{title.slice(0, 1)}</div>}
+                  <div className="crash-game-shortcut__info">
+                    <h4>{title}</h4>
+                    <span>{game.provider || 'Provider'}</span>
+                  </div>
+                </article>;
+              })}
+            </div>
+          </div>;
+        })()}
+
+        {!selectedGame && !hideFiltersOnScroll && <div className="section-heading section-heading--fixtures"><div className="section-heading__title-row"><button className="sports-menu-toggle" type="button" aria-controls="sports-sidebar" aria-expanded={mobileSidebar} onClick={() => setMobileSidebar(true)}><span aria-hidden="true">☰</span><span>Sports</span></button><div><p className="eyebrow eyebrow--small">{selectedStatus === 'Results' ? 'MATCH RESULTS' : 'FIXTURES & ODDS'}</p><div className="competition-heading"><h2>{selectedStatus === 'Results' ? `${currentSport?.name || 'All sports'} · Results` : selectedStatus === 'Live' ? `${currentSport?.name || 'All sports'} · Live fixtures` : currentSport?.name || 'All sports'}</h2><span className="fixture-count" hidden={selectedStatus === 'Results' ? !sportsBookResults.length : !matches.length}>{selectedStatus === 'Results' ? sportsBookResults.length : matches.length} {selectedStatus === 'Results' ? 'results' : 'fixtures'}</span></div></div></div>
+
+          <div className="event-tools"><div className="event-filters" role="group" aria-label="Filter events"><button className={`filter-chip${selectedStatus === 'All' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('All')}>All</button><button className={`filter-chip${selectedStatus === 'Live' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Live')}><span className="live-dot" /> Live <span className="filter-count">{liveCount}</span></button><button className={`filter-chip${selectedStatus === 'Upcoming' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Upcoming')}>Upcoming</button><button className={`filter-chip${selectedStatus === 'Results' ? ' is-active' : ''}`} type="button" onClick={() => chooseStatus('Results')}>Results <span className="filter-count">{sportsBookResults.length}</span></button></div>
             {page === 'live' && <div className="live-sport-filters" role="group" aria-label="Filter live games by sport"><button type="button" className={`live-sport-filter${!sportId ? ' is-active' : ''}`} aria-pressed={!sportId} onClick={() => chooseSport('')}>All</button>{catalog.map((sport) => <button key={sport.id} type="button" className={`live-sport-filter${String(sportId) === String(sport.id) ? ' is-active' : ''}`} aria-pressed={String(sportId) === String(sport.id)} onClick={() => chooseSport(sport.id)}>{sport.name}</button>)}</div>}
             <div className="feed-controls feed-controls--league"><label htmlFor="competition-select">League</label><select id="competition-select" value={competitionId} onChange={(event) => setCompetitionId(event.target.value)} disabled={!currentSport || !competitionOptions.length}><option value="all">{currentSport ? `All ${currentSport.name} leagues (${competitionOptions.length})` : 'Choose sport'}</option>{competitionOptions.map((competition) => <option value={competition.id} key={competition.id}>{competition.name}{competition.country ? ` · ${competition.country}` : ''} ({competition.matchCount})</option>)}</select></div>
             {page !== 'live' && (() => {
@@ -3599,15 +4057,83 @@ function App() {
         ) : (
           <>
             <div className="event-list" aria-busy={eventsLoading}>
-              {eventsLoading
-                ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>)
-                : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} oddsChanges={oddsChanges} />)}
-              {!eventsLoading && fixtureLimit < visibleMatches.length && <>
-                <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>
-                <div className="fixture-load-sentinel" ref={fixtureLoadMoreRef} aria-hidden="true" />
-              </>}
+              {selectedStatus === 'Results' ? (
+                <>
+                  <div className="results-refresh-bar">
+                    <button className="results-refresh-btn" type="button" disabled={resultsRefreshing} onClick={refreshResults}>
+                      {resultsRefreshing ? '⟳ Refreshing…' : '⟳ Refresh results'}
+                    </button>
+                    {resultsRefreshStatus && <span className="results-refresh-status">{resultsRefreshStatus}</span>}
+                  </div>
+                  {sportsBookResults.length ? (() => {
+                    const filteredResults = sportsBookResults.filter((result) => {
+                      const compMatch = competitionId === 'all' || (result.competitionName && competitionOptions.some((comp) => comp.name === result.competitionName));
+                      const sportMatch = !sportId || !result.sportId || String(result.sportId) === String(sportId);
+                      return compMatch && sportMatch;
+                    });
+                    return (
+                      <>
+                        {filteredResults.slice(0, fixtureLimit).map((result, index) => {
+                          const markets = calculateMarketOutcomes(result);
+                          const resultKey = `${result.matchId}-${result.sportId || 'all'}`;
+                          const isExpanded = expandedResultIds.includes(resultKey);
+                          return (
+                            <article className="result-card" key={`${result.matchId}-${index}`}>
+                              <div className="result-card__header">
+                                <div className="result-card__fixture">
+                                  <strong className="result-card__teams">{result.fixtureName || `${result.homeTeam} vs ${result.awayTeam}`}</strong>
+                                  <span className="result-card__meta">{[result.sportName, result.competitionName, result.startTime].filter(Boolean).join(' · ')}</span>
+                                </div>
+                                <div className="result-card__score-wrapper">
+                                  <strong className="result-card__score">{result.score || 'Score unavailable'}</strong>
+                                  <span className={`result-card__status${result.statusLabel === 'AP' ? ' is-after-penalties' : ''}`}>{result.statusLabel || 'FT'}</span>
+                                </div>
+                              </div>
+                              {isExpanded && (
+                                <div className="result-card__markets">
+                                  <div className="result-card__market-grid">
+                                    {Object.entries(markets).map(([marketName, outcome]) => (
+                                      <div className="result-card__market-item" key={marketName}>
+                                        <span className="result-card__market-label">{marketName}</span>
+                                        <strong className="result-card__market-outcome">{outcome}</strong>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                              <button 
+                                className="result-card__expand-btn" 
+                                type="button"
+                                onClick={() => setExpandedResultIds((prev) => 
+                                  isExpanded ? prev.filter((id) => id !== resultKey) : [...prev, resultKey]
+                                )}
+                              >
+                                {isExpanded ? '▲ Hide market outcomes' : '▼ Show market outcomes'}
+                              </button>
+                            </article>
+                          );
+                        })}
+                        {fixtureLimit < filteredResults.length && <>
+                          <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, filteredResults.length))}>Load next {Math.min(PAGE_SIZE, filteredResults.length - fixtureLimit)} results ({filteredResults.length - fixtureLimit} remaining)</button>
+                          <div className="fixture-load-sentinel" ref={fixtureLoadMoreRef} aria-hidden="true" />
+                        </>}
+                      </>
+                    );
+                  })() : <p className="feed-status">No results available. Results will be loaded automatically.</p>}
+                </>
+              ) : (
+                <>
+                  {eventsLoading
+                    ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>)
+                    : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} oddsChanges={oddsChanges} />)}
+                  {!eventsLoading && fixtureLimit < visibleMatches.length && <>
+                    <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>
+                    <div className="fixture-load-sentinel" ref={fixtureLoadMoreRef} aria-hidden="true" />
+                  </>}
+                </>
+              )}
             </div>
-            <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>
+            {selectedStatus !== 'Results' && <p className="feed-status" role="status" aria-live="polite">{catalogError && !catalog.length ? catalogError : feedStatus}</p>}
             <p className="preview-disclaimer">Place sportsbook bets using your account balance. Supported markets are settled automatically when final results are available.</p>
           </>
         )}
@@ -3616,35 +4142,238 @@ function App() {
       {page === 'sports' && <DesktopActivityRail />}
     </section>}
 
-    {page === 'casino' && <section className="casino-section"><div className="casino-banner"><div><p className="eyebrow eyebrow--small">YOUR NEXT FAVORITE GAME</p><h2>Casino games</h2><p>Sign in to launch supported titles securely in this page using your Vyrobet cash balance.</p></div><div className="casino-banner__chips" aria-hidden="true">♠　♦　♣　♥</div></div>
-      <div className="category-strip" role="group" aria-label="Casino game categories">{[['all', 'All games'], ['casino', 'Casino'], ['slots', 'Slots'], ['crash', 'Crash'], ['virtual', 'Virtual'], ['featured', 'Featured']].map(([key, label]) => <button key={key} type="button" className={`category-option${casinoCategory === key ? ' is-active' : ''}`} aria-pressed={casinoCategory === key} onClick={() => setCasinoCategory(key)}>{label}</button>)}</div>
-      <div className="casino-toolbar"><div><p className="eyebrow eyebrow--small">CASINO API INTEGRATION</p><h2>Game library</h2></div><span className="casino-api-status"><span className="casino-api-status__dot" />{casinoApiStatus}</span></div>
-      <div className="casino-integration-grid"><section className="casino-library-panel"><div className="casino-panel-heading"><div><p className="eyebrow eyebrow--small">PROVIDER CATALOGUE</p><h3>Games from your API</h3></div><span className="casino-panel-count">{casinoLoading ? 'Loading…' : `${filteredCasinoGames.length} games`}</span></div><p className="casino-integration-copy" role="status" aria-live="polite">{casinoStatus}</p>{casinoError && <button className="button button--outline casino-retry-button" type="button" onClick={() => loadCasino(true)}>Retry catalogue</button>}
-        <div className="casino-game-grid" aria-label="Active casino game catalogue" aria-live="polite">
-          {casinoLoading ? Array.from({ length: 6 }, (_, index) => <div className="casino-game-skeleton" key={index} />) : filteredCasinoGames.length ? filteredCasinoGames.map((game, index) => {
-            const title = String(game.title || 'Casino game');
-            const hasSecureLaunch = Boolean(game.gameKey && game.iframeBaseUrl);
-            let preview = '';
-            try { const url = new URL(game.demoUrl, 'https://api.pushvault.shop'); if (url.protocol === 'https:') preview = url.href; } catch { /* invalid provider link */ }
-            let image = '';
-            try { const url = new URL(game.thumbnail, 'https://api.pushvault.shop'); if (url.protocol === 'https:') image = url.href; } catch { /* invalid image link */ }
-            return <article className="casino-game-card" key={game.id || `${title}-${index}`}>
-              {image ? <img className="casino-game-card__image" src={image} alt={`${title} game artwork`} loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <div className="casino-game-card__art">{title.slice(0, 1)}</div>}
-              <div className="casino-game-card__details">
-                <small className="casino-game-card__provider">{game.provider || 'Provider'}</small>
-                <h4>{title}</h4>
-                <span className="casino-game-card__category">{String(game.category || 'casino').replace(/[-_]/g, ' ')}</span>
-                {game.isNew && <span className="casino-game-card__badge">New</span>}
-                {hasSecureLaunch && casinoLaunchEnabled
-                  ? <button className="casino-game-action" type="button" disabled={casinoLaunchLoading} onClick={() => launchCasinoGame(game)}>{casinoLaunchGameKey === game.gameKey ? 'Launching…' : 'Play with cash'}</button>
-                  : preview
-                    ? <a className="casino-game-action" href={preview} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title} preview in a new tab`}>Play preview ↗</a>
-                    : <button className="casino-game-action casino-game-action--disabled" type="button" disabled title={hasSecureLaunch ? 'Real-money launches are disabled until server setup and PushVault certification are complete.' : 'This title needs valid PushVault launch metadata.'}>{hasSecureLaunch ? 'Play unavailable' : 'Launch unavailable'}</button>}
+    {page === 'casino' && <section className="casino-section">
+      {/* Featured Hero Carousel */}
+      {(() => {
+        const featuredGames = casinoGames.filter((game) => game.isFeatured || game.isHot).slice(0, 5);
+        const heroGame = featuredGames[heroCarouselIndex] || featuredGames[0];
+        if (!heroGame) return null;
+        const title = String(heroGame.title || 'Casino game');
+        const hasSecureLaunch = Boolean(heroGame.gameKey && heroGame.iframeBaseUrl);
+        let heroImage = '';
+        try { 
+          if (heroGame.thumbnail) {
+            if (heroGame.thumbnail.startsWith('http://') || heroGame.thumbnail.startsWith('https://')) {
+              heroImage = heroGame.thumbnail;
+            } else if (heroGame.thumbnail.startsWith('/')) {
+              heroImage = 'https://api.pushvault.shop' + heroGame.thumbnail;
+            } else {
+              const url = new URL(heroGame.thumbnail, 'https://api.pushvault.shop');
+              if (url.protocol === 'https:') heroImage = url.href;
+            }
+          }
+        } catch { /* invalid image link */ }
+        return <div className="casino-hero">
+          <div className="casino-hero__background" style={{ backgroundImage: heroImage ? `url(${heroImage})` : 'none' }} />
+          <div className="casino-hero__content">
+            <div className="casino-hero__info">
+              <span className="casino-hero__badge">{heroGame.isNew ? 'NEW' : 'FEATURED'}</span>
+              <h2 className="casino-hero__title">{title}</h2>
+              <p className="casino-hero__provider">{heroGame.provider || 'Provider'} · {String(heroGame.category || 'casino').replace(/[-_]/g, ' ')}</p>
+              {heroGame.rtp && <p className="casino-hero__rtp">RTP: {heroGame.rtp}%</p>}
+              {hasSecureLaunch && casinoLaunchEnabled
+                ? <button className="casino-hero__cta" type="button" disabled={casinoLaunchLoading && casinoLaunchGameKey === heroGame.gameKey} onClick={() => launchCasinoGame(heroGame)}>{casinoLaunchGameKey === heroGame.gameKey && casinoLaunchLoading ? 'Launching…' : '▶ Play now'}</button>
+                : <button className="casino-hero__cta casino-hero__cta--disabled" type="button" disabled>Coming soon</button>}
+            </div>
+            {heroImage && <div className="casino-hero__image">
+              <img src={heroImage} alt={`${title} artwork`} onError={(event) => { event.currentTarget.style.display = 'none'; }} />
+            </div>}
+          </div>
+          {featuredGames.length > 1 && <div className="casino-hero__dots">
+            {featuredGames.map((_, index) => <button key={index} type="button" className={`casino-hero__dot${index === heroCarouselIndex ? ' is-active' : ''}`} onClick={() => setHeroCarouselIndex(index)} aria-label={`Show featured game ${index + 1}`} />)}
+          </div>}
+        </div>;
+      })()}
+
+      {/* Category Tabs */}
+      <div className="category-strip" role="group" aria-label="Casino game categories">{[
+        ['crash', 'Crash'],
+        ['slots', 'Slots'],
+        ['virtual', 'Virtual'],
+        ['new', '🆕 New'],
+        ['high-rtp', '💎 High RTP'],
+        ['jackpot', '🎰 Jackpot'],
+        ['roulette', '🎡 Roulette'],
+        ['mini-games', '🎮 Mini Games'],
+        ['featured', '⭐ Featured'],
+        ['all', 'All games']
+      ].map(([key, label]) => <button key={key} type="button" className={`category-option${casinoCategory === key ? ' is-active' : ''}`} aria-pressed={casinoCategory === key} onClick={() => { setCasinoCategory(key); setCasinoDisplayPage(1); }}>{label}</button>)}</div>
+
+      {/* Main Content Grid with Sidebar */}
+      <div className="casino-main-layout">
+        {/* Game Library */}
+        <section className="casino-library-panel">
+          <div className="casino-panel-heading">
+            <div>
+              <h3>{
+                casinoCategory === 'all' ? 'All games' :
+                casinoCategory === 'crash' ? 'Crash games' :
+                casinoCategory === 'casino' ? 'Casino games' :
+                casinoCategory === 'slots' ? 'Slot games' :
+                casinoCategory === 'virtual' ? 'Virtual games' :
+                casinoCategory === 'new' ? 'New releases' :
+                casinoCategory === 'high-rtp' ? 'High RTP games' :
+                casinoCategory === 'jackpot' ? 'Jackpot games' :
+                casinoCategory === 'roulette' ? 'Roulette games' :
+                casinoCategory === 'mini-games' ? 'Mini games' :
+                'Featured games'
+              }</h3>
+            </div>
+            <span className="casino-panel-count">{casinoLoading ? 'Loading…' : `${filteredCasinoGames.length} ${filteredCasinoGames.length === 1 ? 'game' : 'games'}`}</span>
+          </div>
+          <p className="casino-integration-copy" role="status" aria-live="polite">{casinoLoading ? 'Loading games…' : `Browse ${filteredCasinoGames.length} active titles. ${account.signedIn ? 'Click any game to play with your Vyrobet balance.' : 'Sign in to play games with your Vyrobet balance.'}`}</p>
+          {casinoError && <button className="button button--outline casino-retry-button" type="button" onClick={() => loadCasino(true)}>Retry catalogue</button>}
+          
+          <div className="casino-game-grid" aria-label="Active casino game catalogue" aria-live="polite">
+            {casinoLoading ? Array.from({ length: 60 }, (_, index) => <div className="casino-game-skeleton" key={index} />) : pagedCasinoGames.length ? pagedCasinoGames.map((game, index) => {
+              const title = String(game.title || 'Casino game');
+              const hasSecureLaunch = Boolean(game.gameKey && game.iframeBaseUrl);
+              let preview = '';
+              try { const url = new URL(game.demoUrl, 'https://api.pushvault.shop'); if (url.protocol === 'https:') preview = url.href; } catch { /* invalid provider link */ }
+              let image = '';
+              try { 
+                if (game.thumbnail) {
+                  if (game.thumbnail.startsWith('http://') || game.thumbnail.startsWith('https://')) {
+                    image = game.thumbnail;
+                  } else if (game.thumbnail.startsWith('/')) {
+                    image = 'https://api.pushvault.shop' + game.thumbnail;
+                  } else {
+                    const url = new URL(game.thumbnail, 'https://api.pushvault.shop');
+                    if (url.protocol === 'https:') image = url.href;
+                  }
+                }
+              } catch { /* invalid image link */ }
+              return <article className="casino-game-card" key={game.id || `${title}-${index}`}>
+                {image ? <img className="casino-game-card__image" src={image} alt={`${title} game artwork`} loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="casino-game-card__art">{title.slice(0, 1)}</div>}
+                <div className="casino-game-card__details">
+                  <small className="casino-game-card__provider">{game.provider || 'Provider'}</small>
+                  <h4>{title}</h4>
+                  <span className="casino-game-card__category">{String(game.category || 'casino').replace(/[-_]/g, ' ')}</span>
+                  {game.isNew && <span className="casino-game-card__badge">New</span>}
+                  {hasSecureLaunch && casinoLaunchEnabled
+                    ? <button className="casino-game-action" type="button" disabled={casinoLaunchLoading && casinoLaunchGameKey === game.gameKey} onClick={() => launchCasinoGame(game)}>{casinoLaunchGameKey === game.gameKey && casinoLaunchLoading ? 'Launching…' : 'Play with cash'}</button>
+                    : preview
+                      ? <a className="casino-game-action" href={preview} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title} preview in a new tab`}>Play preview ↗</a>
+                      : <button className="casino-game-action casino-game-action--disabled" type="button" disabled title={hasSecureLaunch ? 'Real-money launches are disabled until server setup and PushVault certification are complete.' : 'This title needs valid PushVault launch metadata.'}>{hasSecureLaunch ? 'Play unavailable' : 'Launch unavailable'}</button>}
+                </div>
+              </article>;
+            }) : <p className="casino-games-empty">No games match this category.</p>}
+          </div>
+
+          {casinoTotalPages > 1 && <div className="casino-pagination">
+            <button className="casino-pagination__btn" onClick={() => { setCasinoDisplayPage(1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} disabled={casinoDisplayPage === 1}>«</button>
+            <button className="casino-pagination__btn" onClick={() => { setCasinoDisplayPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} disabled={casinoDisplayPage === 1}>‹ Prev</button>
+            <span className="casino-pagination__info">Page {casinoDisplayPage} of {casinoTotalPages} · {filteredCasinoGames.length} games</span>
+            <button className="casino-pagination__btn" onClick={() => { setCasinoDisplayPage((p) => Math.min(casinoTotalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} disabled={casinoDisplayPage === casinoTotalPages}>Next ›</button>
+            <button className="casino-pagination__btn" onClick={() => { setCasinoDisplayPage(casinoTotalPages); window.scrollTo({ top: 0, behavior: 'smooth' }); }} disabled={casinoDisplayPage === casinoTotalPages}>»</button>
+          </div>}
+        </section>
+
+        {/* Sidebar */}
+        <aside className="casino-sidebar">
+          {/* Popular Games */}
+          {(() => {
+            const popularGames = casinoGames.filter((game) => game.isHot || game.isFeatured).slice(0, 5);
+            if (!popularGames.length) return null;
+            return <div className="casino-sidebar-card">
+              <div className="casino-sidebar-card__header">
+                <h4>🔥 Popular Now</h4>
               </div>
-            </article>;
-          }) : <p className="casino-games-empty">No games match this category.</p>}
-        </div>
-      </section></div><p className="preview-disclaimer">Casino play uses your Vyrobet cash balance and is available only when the secure PushVault integration is enabled.</p>
+              <div className="casino-popular-list">
+                {popularGames.map((game, index) => {
+                  const title = String(game.title || 'Casino game');
+                  let image = '';
+                  try { 
+                    if (game.thumbnail) {
+                      if (game.thumbnail.startsWith('http://') || game.thumbnail.startsWith('https://')) {
+                        image = game.thumbnail;
+                      } else if (game.thumbnail.startsWith('/')) {
+                        image = 'https://api.pushvault.shop' + game.thumbnail;
+                      } else {
+                        const url = new URL(game.thumbnail, 'https://api.pushvault.shop');
+                        if (url.protocol === 'https:') image = url.href;
+                      }
+                    }
+                  } catch { /* invalid image link */ }
+                  return <div key={game.id || index} className="casino-popular-item" onClick={() => launchCasinoGame(game)}>
+                    {image ? <img src={image} alt={title} onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="casino-popular-item__placeholder">{title.slice(0, 1)}</div>}
+                    <div className="casino-popular-item__info">
+                      <p className="casino-popular-item__title">{title}</p>
+                      <span className="casino-popular-item__provider">{game.provider || 'Provider'}</span>
+                    </div>
+                  </div>;
+                })}
+              </div>
+            </div>;
+          })()}
+
+          {/* Promotions Slider */}
+          {(() => {
+            const promotions = [
+              { 
+                id: 1, 
+                title: '🎁 Welcome Bonus', 
+                description: 'Get 100% up to KES 10,000 on your first deposit', 
+                cta: 'Claim Now',
+                gradient: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+              },
+              { 
+                id: 2, 
+                title: '💰 Daily Jackpot', 
+                description: 'Win up to KES 500,000 every day on selected games', 
+                cta: 'Play Now',
+                gradient: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)'
+              },
+              { 
+                id: 3, 
+                title: '🎰 Free Spins Friday', 
+                description: '50 free spins on selected slots every Friday', 
+                cta: 'Get Spins',
+                gradient: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)'
+              },
+              { 
+                id: 4, 
+                title: '💸 Cashback Weekend', 
+                description: 'Get 10% cashback on all casino losses Saturday-Sunday', 
+                cta: 'Learn More',
+                gradient: 'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)'
+              },
+            ];
+            const currentPromo = promotions[promoSlideIndex] || promotions[0];
+            
+            return <div className="casino-promotions-slider">
+              <div 
+                className="promo-slide" 
+                style={{ background: currentPromo.gradient }}
+              >
+                <h4 className="promo-slide__title">{currentPromo.title}</h4>
+                <p className="promo-slide__description">{currentPromo.description}</p>
+                <button 
+                  className="promo-slide__cta" 
+                  type="button"
+                  onClick={() => setPage('promotions')}
+                >
+                  {currentPromo.cta}
+                </button>
+              </div>
+              
+              {promotions.length > 1 && <div className="promo-slide__dots">
+                {promotions.map((promo, index) => (
+                  <button 
+                    key={promo.id}
+                    type="button" 
+                    className={`promo-slide__dot${index === promoSlideIndex ? ' is-active' : ''}`}
+                    onClick={() => setPromoSlideIndex(index)}
+                    aria-label={`Show promotion ${index + 1}`}
+                  />
+                ))}
+              </div>}
+            </div>;
+          })()}
+        </aside>
+      </div>
+
+      <p className="preview-disclaimer">Casino play uses your Vyrobet cash balance and is available only when the secure PushVault integration is enabled.</p>
     </section>}
 
     {page === 'vyro-league' && <section className="collection-section vyro-league-layout"><div className="collection-banner collection-banner--league"><div><p className="eyebrow eyebrow--small">VYRO LEAGUE</p><h2>Choose your league</h2><p>Browse competitions in the Vyro League hub.</p></div></div><div className="vyro-league-controls"><div className="category-strip" role="group" aria-label="Vyro League competitions">{[['srl', 'SRL Games'], ['english', 'English League'], ['spanish', 'Spanish League'], ['kenyan', 'Kenyan League'], ['italian', 'Italian League'], ['champions', 'Champions League']].map(([key, label]) => <button key={key} type="button" className={`category-option${leagueCategory === key ? ' is-active' : ''}`} aria-pressed={leagueCategory === key} onClick={() => loadLeague(key)}>{label}</button>)}</div><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" aria-label="Open My Virtual bets" onClick={() => setVirtualBetsModal(true)}><span>My Virtual bets</span><span>{virtualBets.length}</span></button></div>
@@ -3655,7 +4384,10 @@ function App() {
         const key = virtual ? `${category}:${virtualCycle}:${String(match.parent_match_id || match.game_id || `virtual-${index}`)}` : '';
         const state = key ? virtualStateFor(key) : null;
         const feedMatch = virtual ? { ...match, sport_id: match.sport_id || 'soccer', sport_name: match.sport_name || leagueLabel } : match;
-        return <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={feedMatch} index={index} sport={{ id: 'all', name: leagueLabel }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} virtual={virtual} virtualKey={key} virtualState={state} category={virtual ? 'Virtuals' : 'SRL'} />;
+        return <div key={`${match.parent_match_id || match.game_id || index}`} className="vyro-match-wrapper">
+          <EventCard match={feedMatch} index={index} sport={{ id: 'all', name: leagueLabel }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} virtual={virtual} virtualKey={key} virtualState={state} category={virtual ? 'Virtuals' : 'SRL'} />
+          {virtual && <button className="vmv-watch-btn" type="button" onClick={() => setWatchingMatch({ match: feedMatch, virtualKey: key })}>▶ Watch</button>}
+        </div>;
       })}</div>}{leagueMatches.length > 0 && leagueStatus && <p className="feed-status" role="status">{leagueStatus}</p>}{!leagueMatches.length && <div className="vyro-feed-empty"><strong>{leagueStatus || 'No fixtures added yet'}</strong><p>{leagueCategory === 'srl' ? 'Upcoming simulated reality league games and odds are loaded from the sports feed.' : 'No upcoming fixtures are available for this league.'}</p></div>}</section>
       <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} className="bet-slip--league" bettingOpen={virtualBettingOpen} onShare={shareSlip} />
       <section className="vyro-results">
@@ -3906,6 +4638,63 @@ function App() {
 
     {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} referralEntries={referralEntries} referralCounts={referralCounts} referralHistory={referralHistory} referralLoading={referralLoading} referralError={referralError} referralCopyStatus={referralCopyStatus} copyReferralLink={copyReferralLink} />}
 
+    {page === 'results' && <section className="results-page">
+      <div className="results-page__hero">
+        <button className="results-page__back" type="button" onClick={() => openPage('live')}>← Back to Live</button>
+        <div className="results-page__header">
+          <p className="eyebrow eyebrow--small">MATCH RESULTS</p>
+          <h2>Full-Time Results & Markets</h2>
+          <p className="results-page__intro">View finished matches with calculated market outcomes. All results are final and confirmed.</p>
+        </div>
+      </div>
+      <div className="results-page__controls">
+        <label htmlFor="results-date">Select Date</label>
+        <input id="results-date" type="date" value={resultDate} onChange={(event) => setResultDate(event.target.value)} />
+        <button className="button button--primary" type="button" disabled={resultLoading} onClick={loadResults}>
+          {resultLoading ? 'Loading…' : 'Load Results'}
+        </button>
+      </div>
+      <p className="results-page__status" role="status" aria-live="polite">{resultStatus}</p>
+      <div className="results-page__list">
+        {(liveResults.length ? liveResults : sportsBookResults).slice((liveResultPage - 1) * PAGE_SIZE, liveResultPage * PAGE_SIZE).map((result, index) => {
+          const markets = calculateMarketOutcomes(result);
+          return (
+            <article className="result-card" key={`${result.matchId}-${index}`}>
+              <div className="result-card__header">
+                <div className="result-card__fixture">
+                  <strong className="result-card__teams">{result.fixtureName || `${result.homeTeam} vs ${result.awayTeam}`}</strong>
+                  <span className="result-card__meta">{[result.sportName, result.competitionName, result.startTime].filter(Boolean).join(' · ')}</span>
+                </div>
+                <div className="result-card__score-box">
+                  <strong className="result-card__score">{result.score || 'N/A'}</strong>
+                  <span className={`result-card__status${result.statusLabel === 'AP' ? ' is-after-penalties' : ''}`}>{result.statusLabel || 'FT'}</span>
+                </div>
+              </div>
+              {Object.keys(markets).length > 0 && (
+                <div className="result-card__markets">
+                  <p className="result-card__markets-title">Market Outcomes</p>
+                  <div className="result-card__markets-grid">
+                    {Object.entries(markets).map(([market, outcome]) => (
+                      <div className="result-market" key={market}>
+                        <span className="result-market__label">{market}</span>
+                        <strong className="result-market__outcome">{outcome}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })}
+        {!(liveResults.length || sportsBookResults.length) && (
+          <p className="results-page__empty">No results available. Choose a date and load results.</p>
+        )}
+      </div>
+      {(liveResults.length || sportsBookResults.length) > 0 && (
+        <Pagination page={liveResultPage} count={(liveResults.length || sportsBookResults.length)} onChange={setLiveResultPage} label="Result pages" />
+      )}
+    </section>}
+
     {page === 'faq' && <section className="info-page">
       <div className="info-page__hero">
         <button className="info-page__back" type="button" onClick={() => openPage('sports')}>← Back</button>
@@ -4058,7 +4847,7 @@ function App() {
           <strong>CONTACT</strong>
           <div className="footer-contact-item">
             <span className="footer-contact-icon">📞</span>
-            <a href="tel:+254112800325">0112-800-325 (24/7)</a>
+            <a href="tel:+254706550960">0706-550-960 (24/7)</a>
           </div>
           <div className="footer-contact-item">
             <span className="footer-contact-icon">✉</span>
@@ -4119,12 +4908,41 @@ function App() {
 
     <Dialog open={resultsModal} onClose={() => setResultsModal(false)} className="live-results-modal" labelledBy="live-results-title"><div className="live-results-modal__panel"><section className="live-results"><div className="live-results__heading"><div><p className="eyebrow eyebrow--small">CONFIRMED FINAL SCORES</p><h3 id="live-results-title">Full-time results</h3></div><div className="live-results__heading-actions"><span className="live-results__count">{liveResults.length || sportsBookResults.length} results</span><button className="live-results-modal__close" type="button" aria-label="Close full-time results" onClick={() => setResultsModal(false)}>×</button></div></div><div className="live-results__controls"><label htmlFor="live-results-day">Results date</label><input id="live-results-day" type="date" value={resultDate} onChange={(event) => setResultDate(event.target.value)} /><button className="live-results__refresh" type="button" disabled={resultLoading} onClick={loadResults}>{resultLoading ? 'Loading…' : 'Load results'}</button></div><p className="live-results__status" role="status" aria-live="polite">{resultStatus}</p><div className="live-results__list" aria-live="polite">{(liveResults.length ? liveResults : sportsBookResults).slice((liveResultPage - 1) * PAGE_SIZE, liveResultPage * PAGE_SIZE).map((result, index) => <article className="live-result" key={`${result.matchId}-${index}`}><div className="live-result__fixture"><strong className="live-result__teams">{result.fixtureName || `${result.homeTeam} vs ${result.awayTeam}`}</strong><span className="live-result__meta">{[result.sportName, result.competitionName, result.startTime].filter(Boolean).join(' · ')}</span></div><strong className="live-result__score">{result.score || 'Score unavailable'}</strong><span className={`live-result__status${result.statusLabel === 'AP' ? ' is-after-penalties' : ''}`}>{result.statusLabel || 'FT'}</span></article>)}{!(liveResults.length || sportsBookResults.length) && <p className="live-results__empty">Choose a date and load provider-confirmed full-time results.</p>}</div><Pagination page={liveResultPage} count={(liveResults.length || sportsBookResults.length)} onChange={setLiveResultPage} label="Full-time result pages" /></section></div></Dialog>
 
-    <Dialog open={policyModal !== ''} onClose={() => setPolicyModal('')} className="policy-modal" labelledBy="policy-modal-title"><div className="policy-modal__panel"><button className="policy-modal__close" type="button" aria-label="Close policy" onClick={() => setPolicyModal('')}>×</button><p className="eyebrow eyebrow--small">{POLICIES[policyModal]?.[1] || 'POLICY'}</p><h2 id="policy-modal-title">{POLICIES[policyModal]?.[0] || 'Policy'}</h2><div className="policy-modal__body">{(POLICIES[policyModal]?.[2] || []).map(([title, copy]) => <section className="policy-modal__section" key={title}><h3>{title}</h3><p>{copy}</p>{title === 'Contact Vyrobet' && <div className="policy-modal__links"><a href="tel:+254112800325">0112-800-325</a><a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a></div>}{title === 'Email address' && <div className="policy-modal__email-highlight"><a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a></div>}</section>)}</div></div></Dialog>
+    {watchingMatch && (
+      <VirtualMatchViewer
+        match={watchingMatch.match}
+        virtualState={virtualStateFor(watchingMatch.virtualKey)}
+        onClose={() => setWatchingMatch(null)}
+      />
+    )}
+
+    <Dialog open={policyModal !== ''} onClose={() => setPolicyModal('')} className="policy-modal" labelledBy="policy-modal-title"><div className="policy-modal__panel"><button className="policy-modal__close" type="button" aria-label="Close policy" onClick={() => setPolicyModal('')}>×</button><p className="eyebrow eyebrow--small">{POLICIES[policyModal]?.[1] || 'POLICY'}</p><h2 id="policy-modal-title">{POLICIES[policyModal]?.[0] || 'Policy'}</h2><div className="policy-modal__body">{(POLICIES[policyModal]?.[2] || []).map(([title, copy]) => <section className="policy-modal__section" key={title}><h3>{title}</h3><p>{copy}</p>{title === 'Contact Vyrobet' && <div className="policy-modal__links"><a href="tel:+254706550960">0706-550-960</a><a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a></div>}{title === 'Email address' && <div className="policy-modal__email-highlight"><a href="mailto:admin@vyrosocial.com">admin@vyrosocial.com</a></div>}</section>)}</div></div></Dialog>
 
     <Dialog open={walletModal === 'actions'} onClose={() => setWalletModal('')} className="wallet-modal" labelledBy="wallet-actions-title"><div className="wallet-modal__panel"><button className="wallet-modal__close" type="button" aria-label="Close wallet actions" onClick={() => setWalletModal('')}>×</button><p className="eyebrow eyebrow--small">WALLET</p><h2 id="wallet-actions-title">Wallet</h2><p className="wallet-modal__intro">Available balance</p><strong className="wallet-modal__balance">{kes(balance)}</strong><div className="wallet-modal__actions"><button className="button button--primary" type="button" onClick={() => setWalletModal('deposit')}>Deposit</button><button className="button button--outline" type="button" onClick={() => setWalletModal('withdraw')}>Withdraw</button></div></div></Dialog>
-    <Dialog open={walletModal === 'deposit'} onClose={() => setWalletModal('')} className="wallet-modal" labelledBy="deposit-modal-title">
+    <Dialog open={walletModal === 'deposit'} onClose={() => setWalletModal('')} className="wallet-modal wallet-modal--tabbed" labelledBy="deposit-modal-title">
       <div className="wallet-modal__panel">
-        <button className="wallet-modal__close" type="button" aria-label="Close deposit" onClick={() => setWalletModal('')}>×</button>
+        <button className="wallet-modal__close" type="button" aria-label="Close" onClick={() => setWalletModal('')}>×</button>
+        
+        {/* Wallet Tabs */}
+        <div className="wallet-tabs">
+          <button 
+            type="button" 
+            className={`wallet-tab ${walletModal === 'deposit' ? 'wallet-tab--active' : ''}`}
+            onClick={() => setWalletModal('deposit')}
+          >
+            <span className="wallet-tab__icon">💳</span>
+            <span className="wallet-tab__label">Deposit</span>
+          </button>
+          <button 
+            type="button" 
+            className={`wallet-tab ${walletModal === 'withdraw' ? 'wallet-tab--active' : ''}`}
+            onClick={() => setWalletModal('withdraw')}
+          >
+            <span className="wallet-tab__icon">💰</span>
+            <span className="wallet-tab__label">Withdraw</span>
+          </button>
+        </div>
+        
         <p className="eyebrow eyebrow--small">M-PESA DEPOSIT</p>
         <h2 id="deposit-modal-title">Deposit</h2>
         <p className="wallet-modal__intro">{account.signedIn ? 'Choose online STK Push or deposit offline through M-Pesa Paybill.' : 'Log in or create an account to make a deposit.'}</p>
@@ -4134,7 +4952,14 @@ function App() {
         </div> : <>
         <div className="wallet-registered-phone"><span>Registered number</span><strong>{normalizePhone(account.phone) || 'Update your number in My account → Profile'}</strong></div>
         <form className="account-form wallet-form" onSubmit={(event) => submitWallet(event, 'Deposit')}>
-          <label htmlFor="deposit-amount">Amount (KSh)</label><input id="deposit-amount" name="amount" type="number" min="1" step="1" required placeholder="1000" />
+          <label htmlFor="deposit-amount">Amount (KSh)</label>
+          <input id="deposit-amount" name="amount" type="number" min="1" step="1" required placeholder="1000" />
+          <div className="deposit-shortcuts">
+            <button type="button" className="deposit-shortcut-btn" onClick={() => document.getElementById('deposit-amount').value = '49'}>KSh 49</button>
+            <button type="button" className="deposit-shortcut-btn" onClick={() => document.getElementById('deposit-amount').value = '99'}>KSh 99</button>
+            <button type="button" className="deposit-shortcut-btn" onClick={() => document.getElementById('deposit-amount').value = '999'}>KSh 999</button>
+            <button type="button" className="deposit-shortcut-btn" onClick={() => document.getElementById('deposit-amount').value = '9999'}>KSh 9999</button>
+          </div>
           <label htmlFor="deposit-method">Payment method</label><select id="deposit-method" name="method"><option>M-Pesa Paybill</option></select>
           <button className="button button--primary" type="submit" disabled={transactionBusy}>{transactionBusy ? 'Sending STK Push…' : 'Send STK Push'}</button>
           <p className={`wallet-modal__status${walletStatus.Deposit ? /failed|unable|error/i.test(walletStatus.Deposit) ? ' is-error' : /congratulations|credited/i.test(walletStatus.Deposit) ? ' is-success' : '' : ''}`} role="status" aria-live="polite">{walletStatus.Deposit}</p>
@@ -4178,9 +5003,30 @@ function App() {
         </div>}
       </div>
     </Dialog>
-    <Dialog open={walletModal === 'withdraw'} onClose={() => setWalletModal('')} className="wallet-modal" labelledBy="withdraw-modal-title">
+    <Dialog open={walletModal === 'withdraw'} onClose={() => setWalletModal('')} className="wallet-modal wallet-modal--tabbed" labelledBy="withdraw-modal-title">
       <div className="wallet-modal__panel">
-        <button className="wallet-modal__close" type="button" aria-label="Close withdrawal" onClick={() => setWalletModal('')}>×</button>
+        <button className="wallet-modal__close" type="button" aria-label="Close" onClick={() => setWalletModal('')}>×</button>
+        
+        {/* Wallet Tabs */}
+        <div className="wallet-tabs">
+          <button 
+            type="button" 
+            className={`wallet-tab ${walletModal === 'deposit' ? 'wallet-tab--active' : ''}`}
+            onClick={() => setWalletModal('deposit')}
+          >
+            <span className="wallet-tab__icon">💳</span>
+            <span className="wallet-tab__label">Deposit</span>
+          </button>
+          <button 
+            type="button" 
+            className={`wallet-tab ${walletModal === 'withdraw' ? 'wallet-tab--active' : ''}`}
+            onClick={() => setWalletModal('withdraw')}
+          >
+            <span className="wallet-tab__icon">💰</span>
+            <span className="wallet-tab__label">Withdraw</span>
+          </button>
+        </div>
+        
         <p className="eyebrow eyebrow--small">M-PESA WITHDRAWAL</p>
         <h2 id="withdraw-modal-title">Withdraw</h2>
         <p className="wallet-modal__intro">The registered mobile number will be used for this test withdrawal request. No payment is sent.</p>
@@ -4324,9 +5170,6 @@ function App() {
             <input id="join-email" name="email" type="email" autoComplete="email" required />
             <label htmlFor="join-mobile">Mobile number</label>
             <input id="join-mobile" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0712 345 678" required />
-            <label htmlFor="join-referral-code">Referral code (optional)</label>
-            <input id="join-referral-code" name="referralCode" type="text" autoCapitalize="characters" autoComplete="off" maxLength="64" placeholder="e.g. AMINA-7F2B1C" defaultValue={new URLSearchParams(window.location.search).get('ref') || ''} />
-            <p className="join-referral-hint">Enter the code shared by the person who invited you. It fills automatically from their referral link. Registration is allowed if this phone was used before, but it will not earn referral credit.</p>
             <label htmlFor="join-password">Password</label>
             <input id="join-password" name="password" type="password" autoComplete="new-password" minLength="8" required />
             <label htmlFor="join-password-confirm">Confirm password</label>
@@ -4458,7 +5301,84 @@ function App() {
       </div>
     </Dialog>
 
-    <Dialog open={jackpotBetsModal} onClose={() => setJackpotBetsModal(false)} className="jackpot-my-bets-modal" labelledBy="jackpot-my-bets-title"><div className="jackpot-my-bets-modal__panel"><button className="jackpot-my-bets-modal__close" type="button" aria-label="Close Jackpot my bets" onClick={() => setJackpotBetsModal(false)}>×</button><p className="eyebrow eyebrow--small">ACCOUNT</p><h2 id="jackpot-my-bets-title">My Jackpot bets <span>{filteredJackpotBets.length} bets</span></h2><div className="category-strip">{[['All','All'],['daily','Daily'],['weekly','Weekly']].map(([value,label]) => <button className={`category-option${jackpotBetFilter === value ? ' is-active' : ''}`} type="button" key={value} aria-pressed={jackpotBetFilter === value} onClick={() => selectJackpotBetFilter(value)}>{label}</button>)}</div><div className="jackpot-my-bets__list">{!account.signedIn ? <p className="jackpot-my-bets__empty">Log in to view your Jackpot entries.</p> : filteredJackpotBets.slice((jackpotMyBetsPage - 1) * PAGE_SIZE, jackpotMyBetsPage * PAGE_SIZE).map((bet) => <article className="jackpot-my-bet" key={bet.id}><div className="jackpot-my-bet__top"><span className="jackpot-my-bet__type">{String(bet.market || '').startsWith('Daily') ? 'Daily Jackpot' : 'Weekly Jackpot'}</span><span className="jackpot-my-bet__date">{bet.date || 'Date unavailable'}</span></div><strong className="jackpot-my-bet__stake">{kes(bet.stake)}</strong><span className={`jackpot-my-bet__status${bet.status === 'Won' ? ' is-won' : bet.status === 'Lost' ? ' is-lost' : ''}`}>{bet.status || 'Pending'}</span><div className="jackpot-my-bet__predictions">{(bet.predictions || []).map((outcome, index) => <span className="jackpot-my-bet__prediction" key={index} aria-label={`Game ${index + 1}: ${outcome || 'pending'}`}>{outcome || '?'}</span>)}</div></article>)}{account.signedIn && !filteredJackpotBets.length && <p className="jackpot-my-bets__empty">No Jackpot entries yet.</p>}</div><Pagination page={jackpotMyBetsPage} count={filteredJackpotBets.length} onChange={setJackpotMyBetsPage} label="Jackpot bet pages" /></div></Dialog>
+    <Dialog open={jackpotBetsModal} onClose={() => setJackpotBetsModal(false)} className="jackpot-my-bets-modal" labelledBy="jackpot-my-bets-title">
+      <div className="jackpot-my-bets-modal__panel">
+        <button className="jackpot-my-bets-modal__close" type="button" aria-label="Close Jackpot my bets" onClick={() => setJackpotBetsModal(false)}>×</button>
+        <p className="eyebrow eyebrow--small">ACCOUNT</p>
+        <h2 id="jackpot-my-bets-title">My Jackpot bets <span>{filteredJackpotBets.length} bets</span></h2>
+        <div className="category-strip">
+          {[['All','All'],['daily','Daily'],['weekly','Weekly']].map(([value,label]) => <button className={`category-option${jackpotBetFilter === value ? ' is-active' : ''}`} type="button" key={value} aria-pressed={jackpotBetFilter === value} onClick={() => selectJackpotBetFilter(value)}>{label}</button>)}
+        </div>
+        <div className="jackpot-my-bets__cards">
+          {!account.signedIn ? (
+            <p className="jackpot-my-bets__empty">Log in to view your Jackpot entries.</p>
+          ) : filteredJackpotBets.slice((jackpotMyBetsPage - 1) * PAGE_SIZE, jackpotMyBetsPage * PAGE_SIZE).map((bet) => {
+            const expanded = expandedBetIds.includes(String(bet.id));
+            const predictions = bet.predictions || [];
+            const isDaily = String(bet.market || '').startsWith('Daily');
+            
+            return <article key={bet.id} className={`bet-card jackpot-bet-card bet-card--${bet.status.toLowerCase()}`}>
+              {/* Card Header */}
+              <div className="bet-card__header">
+                <div className="bet-card__header-left">
+                  <span className="bet-card__id">Bet #{bet.id}</span>
+                  <span className="bet-card__date">{bet.date || 'Date unavailable'}</span>
+                </div>
+                <div className="bet-card__header-right">
+                  <span className="bet-card__jackpot-type">{isDaily ? 'Daily Jackpot' : 'Weekly Jackpot'}</span>
+                  <span className={`bet-card__status bet-card__status--${bet.status.toLowerCase()}`}>
+                    {bet.status === 'Won' && '✓ Won'}
+                    {bet.status === 'Lost' && '✗ Lost'}
+                    {bet.status === 'Pending' && '◷ Pending'}
+                    {bet.status === 'Cancelled' && '⊘ Cancelled'}
+                  </span>
+                </div>
+              </div>
+              
+              {/* Summary Section */}
+              <div className="bet-card__summary">
+                <div className="bet-card__summary-item">
+                  <span className="bet-card__summary-label">Stake</span>
+                  <strong className="bet-card__summary-value">{kes(bet.stake)}</strong>
+                </div>
+                <div className="bet-card__summary-item">
+                  <span className="bet-card__summary-label">Games</span>
+                  <strong className="bet-card__summary-value">{predictions.length}</strong>
+                </div>
+                <div className="bet-card__summary-item">
+                  <span className="bet-card__summary-label">Correct</span>
+                  <strong className="bet-card__summary-value">{predictions.filter((p) => p && p !== '?').length}/{predictions.length}</strong>
+                </div>
+                <button 
+                  className="bet-card__expand-btn" 
+                  type="button" 
+                  aria-expanded={expanded}
+                  onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}
+                >
+                  {expanded ? '▲ Hide Predictions' : '▼ View Predictions'}
+                </button>
+              </div>
+              
+              {/* Predictions Grid - Only show when expanded */}
+              {expanded && (
+                <div className="jackpot-predictions-grid">
+                  {predictions.map((outcome, index) => (
+                    <div key={index} className="jackpot-prediction-cell">
+                      <span className="jackpot-prediction-cell__number">Game {index + 1}</span>
+                      <span className="jackpot-prediction-cell__outcome">{outcome || '?'}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>;
+          })}
+          {account.signedIn && !filteredJackpotBets.length && (
+            <p className="jackpot-my-bets__empty">No Jackpot entries yet.</p>
+          )}
+        </div>
+        <Pagination page={jackpotMyBetsPage} count={filteredJackpotBets.length} onChange={setJackpotMyBetsPage} label="Jackpot bet pages" />
+      </div>
+    </Dialog>
 
     <Dialog open={shareSlipModal} onClose={() => setShareSlipModal(false)} className="share-slip-modal" labelledBy="share-slip-title"><div className="share-slip-modal__panel"><button className="share-slip-modal__close" type="button" aria-label="Close share options" onClick={() => setShareSlipModal(false)}>×</button><p className="eyebrow eyebrow--small">SHARE BET SLIP</p><h2 id="share-slip-title">Share your bet slip</h2><p className="share-slip-modal__intro">Share your bet slip with friends via WhatsApp, SMS, or copy the link.</p><div className="share-slip-preview"><h3>Your Selections</h3><ul className="share-slip-picks">{picks.map((pick, index) => <li key={index}><span className="share-slip-pick__match">{pick.match}</span><span className="share-slip-pick__selection">{pick.pick} @ {Number(pick.odds).toFixed(2)}</span></li>)}</ul><div className="share-slip-summary"><div><span>Total Odds</span><strong>{picks.reduce((product, pick) => product * Number(pick.odds || 1), 1).toFixed(2)}</strong></div><div><span>Stake</span><strong>{kes(Number(stake))}</strong></div><div><span>Potential Return</span><strong>{kes(Number(stake) * picks.reduce((product, pick) => product * Number(pick.odds || 1), 1))}</strong></div></div></div><div className="share-slip-actions"><button className="button button--primary" type="button" onClick={shareViaWhatsApp}>Share via WhatsApp</button><button className="button button--outline" type="button" onClick={shareViaSMS}>Share via SMS</button><button className="button button--outline" type="button" onClick={copyShareCode}>Copy Link</button></div></div></Dialog>
 
@@ -4553,6 +5473,55 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
   const normalBets = bets.filter((bet) => bet.category !== 'Jackpots' && bet.category !== 'Virtuals');
   const filteredBets = normalBets.filter((bet) => betFilter === 'All' || bet.status === betFilter);
   
+  // Helper function to evaluate if a leg won based on score and selection
+  const evaluateLegOutcome = (leg, scoreText) => {
+    // Extract score from text like "Full time · 2:1"
+    const scoreMatch = /(\d+)\s*:\s*(\d+)/.exec(scoreText);
+    if (!scoreMatch) return null; // No score available yet
+    
+    const homeScore = Number(scoreMatch[1]);
+    const awayScore = Number(scoreMatch[2]);
+    const market = String(leg.market || '').toLowerCase();
+    const outcomeKey = String(leg.outcome_key || leg.selection || '').toLowerCase();
+    
+    // 1X2 / Match Winner
+    if (/1x2|match odds|match winner|winner|full.?time result/.test(market)) {
+      const matchResult = homeScore > awayScore ? '1' : homeScore < awayScore ? '2' : 'x';
+      const userPick = outcomeKey === '1' || outcomeKey === 'home' || outcomeKey === String(leg.home_team || '').toLowerCase() ? '1'
+        : outcomeKey === '2' || outcomeKey === 'away' || outcomeKey === String(leg.away_team || '').toLowerCase() ? '2'
+        : outcomeKey === 'x' || outcomeKey === 'draw' ? 'x'
+        : outcomeKey;
+      return userPick === matchResult;
+    }
+    
+    // Over/Under
+    if (/over.?under|total goals/.test(market)) {
+      const totalGoals = homeScore + awayScore;
+      const lineMatch = /(\d+(?:\.\d+)?)/.exec(outcomeKey);
+      if (!lineMatch) return null;
+      const line = Number(lineMatch[1]);
+      if (totalGoals === line) return null; // Push/void
+      const isOver = /over/.test(outcomeKey);
+      return isOver ? totalGoals > line : totalGoals < line;
+    }
+    
+    // Both Teams to Score
+    if (/gg|ng|both.*score/.test(market)) {
+      const bothScored = homeScore > 0 && awayScore > 0;
+      if (outcomeKey.includes('gg') || outcomeKey.includes('yes')) return bothScored;
+      if (outcomeKey.includes('ng') || outcomeKey.includes('no')) return !bothScored;
+    }
+    
+    // Double Chance
+    if (/double chance/.test(market)) {
+      const matchResult = homeScore > awayScore ? '1' : homeScore < awayScore ? '2' : 'x';
+      const picks = outcomeKey.replace(/\s+/g, '').replace(/or/g, '');
+      return picks.includes(matchResult);
+    }
+    
+    return null; // Market not supported for evaluation
+  };
+  
   // Calculate betting statistics
   const wonBets = normalBets.filter((bet) => bet.status === 'Won');
   const lostBets = normalBets.filter((bet) => bet.status === 'Lost');
@@ -4625,38 +5594,175 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
           <div><h3>Bet history</h3><span>{betFilter === 'All' ? `${normalBets.length} bets` : `${filteredBets.length} of ${normalBets.length} bets`}</span></div>
           <label className="bet-history-filter" htmlFor="bet-history-filter">Filter<select id="bet-history-filter" value={betFilter} onChange={(event) => { setBetFilter(event.target.value); setAccountPage(1); }}><option>All</option><option>Pending</option><option>Won</option><option>Lost</option><option>Cancelled</option></select></label>
         </div>
-        <div className="account-table-wrap bet-history-table-wrap">
-          <table className="bet-history-table">
-            <thead><tr><th>Date</th><th>Market</th><th>Selections</th><th>Stake</th><th>Possible win</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>{visibleBets.length ? visibleBets.map((bet) => {
-              const expanded = expandedBetIds.includes(String(bet.id));
-              const selections = selectionsFor(bet);
-              const legOdds = selections.map((selection) => Number(selection.odds));
-              const stakeAmount = Number(bet.stake);
-              const oddsAvailable = legOdds.length > 0 && legOdds.every((odds) => Number.isFinite(odds) && odds > 0);
-              const combinedOdds = oddsAvailable ? legOdds.reduce((total, odds) => total * odds, 1) : NaN;
-              const possibleWin = Number.isFinite(combinedOdds) && Number.isFinite(stakeAmount)
-                ? stakeAmount * (bet.bonus_stake > 0 ? Math.max(combinedOdds - 1, 0) : combinedOdds)
-                : null;
-              const fixtureStarted = hasStartedBetFixture(bet);
-              return <FragmentRow key={bet.id}>
-                <tr>
-                  <td data-label="Date">{bet.date}</td>
-                  <td data-label="Market">{bet.market}</td>
-                  <td data-label="Selections">{selections.length} selection{selections.length === 1 ? '' : 's'} <button className="bet-history-expand" type="button" aria-expanded={expanded} onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}>{expanded ? 'Hide' : 'View'}</button></td>
-                  <td data-label="Stake">{kes(bet.stake)}{bet.bonus_stake > 0 && <small className="bet-history-bonus-tag">Bonus-funded</small>}</td>
-                  <td data-label="Possible win">{possibleWin === null ? 'Unavailable' : kes(possibleWin)}{possibleWin !== null && <small className="bet-history-potential-note">{bet.bonus_stake > 0 ? 'Profit only' : 'Includes stake'}</small>}</td>
-                  <td data-label="Status"><span className={`bet-history-status ${bet.status === 'Won' ? 'is-won' : bet.status === 'Lost' ? 'is-lost' : bet.status === 'Cancelled' ? 'is-cancelled' : 'is-pending'}`}>{bet.status || 'Unknown'}</span></td>
-                  <td data-label="Action">{bet.status === 'Pending' ? <button className="bet-history-delete" type="button" disabled={fixtureStarted} title={fixtureStarted ? 'At least one fixture has started; this bet cannot be deleted.' : undefined} onClick={() => deletePendingBet(bet)}>{fixtureStarted ? 'Locked' : 'Delete'}</button> : '—'}</td>
-                </tr>
-                {expanded && <tr className="bet-history-details-row"><td className="bet-history-details-cell" colSpan="7">
-                  <div className="bet-history-summary"><div className="bet-history-summary__item"><span>Total odds</span><strong>{selections.reduce((total, item) => total * (Number(item.odds) || 1), 1).toFixed(2)}</strong></div><div className="bet-history-summary__item"><span>Total stake</span><strong>{kes(bet.stake)}</strong></div></div>
-                  <div className="bet-history-selections">{selections.map((selection,index) => <div className="bet-history-selection" key={index}>{selection.home_team && <strong className="bet-history-selection__fixture">{selection.home_team} vs {selection.away_team}</strong>}{selection.market && <span className="bet-history-selection__market">{selection.market}</span>}<span className="bet-history-selection__pick">{selection.selection || selection.outcome_key || 'Selection unavailable'}{Number(selection.odds) > 0 ? ` @ ${Number(selection.odds).toFixed(2)}` : ''}</span><div className="bet-history-selection__meta"><span className="bet-history-selection__time">Kickoff · {formatStartTime(selection.start_time)}</span><span className="bet-history-selection__status">{legStatuses[`${bet.id}:${index}`] || (bet.status === 'Pending' ? 'Checking live/full-time result…' : `${bet.status} · ${bet.result || 'Result unavailable'}`)}</span></div></div>)}</div>
-                  {refreshWarning && <p className="bet-history-refresh-warning" role="status">{refreshWarning}</p>}
-                </td></tr>}
-              </FragmentRow>;
-            }) : <tr><td colSpan="7">{normalBets.length ? `No ${betFilter.toLowerCase()} bets.` : 'No bets yet.'}</td></tr>}</tbody>
-          </table>
+        <div className="bet-history-cards">
+          {visibleBets.length ? visibleBets.map((bet) => {
+            const expanded = expandedBetIds.includes(String(bet.id));
+            const selections = selectionsFor(bet);
+            const legOdds = selections.map((selection) => Number(selection.odds));
+            const stakeAmount = Number(bet.stake);
+            const oddsAvailable = legOdds.length > 0 && legOdds.every((odds) => Number.isFinite(odds) && odds > 0);
+            const combinedOdds = oddsAvailable ? legOdds.reduce((total, odds) => total * odds, 1) : NaN;
+            const possibleWin = Number.isFinite(combinedOdds) && Number.isFinite(stakeAmount)
+              ? stakeAmount * (bet.bonus_stake > 0 ? Math.max(combinedOdds - 1, 0) : combinedOdds)
+              : null;
+            const fixtureStarted = hasStartedBetFixture(bet);
+            const wonSelections = selections.filter((s, i) => {
+              const status = legStatuses[`${bet.id}:${i}`] || '';
+              const leg = bet.bet_legs?.[i];
+              
+              // If bet is already settled, use the settled status
+              if (bet.status === 'Won') return !status.includes('Lost');
+              if (bet.status === 'Lost' || bet.status === 'Cancelled') return false;
+              
+              // For pending bets, evaluate based on score
+              if (leg && status) {
+                const outcome = evaluateLegOutcome(leg, status);
+                return outcome === true; // Only count definite wins
+              }
+              
+              return false;
+            }).length;
+            
+            return <article key={bet.id} className={`bet-card bet-card--${bet.status.toLowerCase()}`}>
+              {/* Card Header */}
+              <div className="bet-card__header">
+                <div className="bet-card__header-left">
+                  <span className="bet-card__id">Bet #{bet.id}</span>
+                  <span className="bet-card__date">{bet.date}</span>
+                </div>
+                <div className="bet-card__header-right">
+                  {possibleWin !== null && <span className="bet-card__payout">{kes(possibleWin)}</span>}
+                  <span className={`bet-card__status bet-card__status--${bet.status.toLowerCase()}`}>
+                    {bet.status === 'Won' && '✓ Won'}
+                    {bet.status === 'Lost' && '✗ Lost'}
+                    {bet.status === 'Pending' && '◷ Pending'}
+                    {bet.status === 'Cancelled' && '⊘ Cancelled'}
+                  </span>
+                  {bet.status === 'Pending' && (
+                    <button 
+                      className="bet-card__delete" 
+                      type="button" 
+                      disabled={fixtureStarted}
+                      title={fixtureStarted ? 'Fixture has started' : 'Delete bet'}
+                      onClick={() => deletePendingBet(bet)}
+                      aria-label="Delete bet"
+                    >
+                      🗑️
+                    </button>
+                  )}
+                </div>
+              </div>
+              
+              {/* Summary Section */}
+              <div className="bet-card__summary">
+                <div className="bet-card__summary-item">
+                  <span className="bet-card__summary-label">Total Odds</span>
+                  <strong className="bet-card__summary-value">{selections.reduce((total, item) => total * (Number(item.odds) || 1), 1).toFixed(2)}</strong>
+                </div>
+                <div className="bet-card__summary-item">
+                  <span className="bet-card__summary-label">Stake</span>
+                  <strong className="bet-card__summary-value">{kes(bet.stake)}</strong>
+                  {bet.bonus_stake > 0 && <small className="bet-card__bonus-tag">Bonus</small>}
+                </div>
+                <div className="bet-card__summary-item">
+                  <span className="bet-card__summary-label">Selections</span>
+                  <strong className="bet-card__summary-value">{selections.length} pick{selections.length === 1 ? '' : 's'}</strong>
+                </div>
+                <div className="bet-card__summary-item">
+                  <span className="bet-card__summary-label">Events Won</span>
+                  <strong className="bet-card__summary-value">{wonSelections}/{selections.length}</strong>
+                </div>
+                <button 
+                  className="bet-card__expand-btn" 
+                  type="button" 
+                  aria-expanded={expanded}
+                  onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}
+                >
+                  {expanded ? '▲ Hide Details' : '▼ View Details'}
+                </button>
+              </div>
+              
+              {/* Selection Cards - Only show when expanded */}
+              {expanded && <div className="bet-card__selections">
+                {selections.map((selection, index) => {
+                  const selectionStatus = legStatuses[`${bet.id}:${index}`] || '';
+                  const leg = bet.bet_legs?.[index];
+                  
+                  // Determine if this leg won/lost
+                  let isWon = false;
+                  let isLost = false;
+                  
+                  if (bet.status === 'Won') {
+                    isWon = true;
+                  } else if (bet.status === 'Lost' || bet.status === 'Cancelled') {
+                    isLost = true;
+                  } else if (leg && selectionStatus) {
+                    // Pending bet - evaluate based on score
+                    const outcome = evaluateLegOutcome(leg, selectionStatus);
+                    if (outcome === true) isWon = true;
+                    else if (outcome === false) isLost = true;
+                  }
+                  
+                  const isPending = bet.status === 'Pending' && !isWon && !isLost;
+                  
+                  return <div key={index} className={`selection-card selection-card--${isWon ? 'won' : isLost ? 'lost' : 'pending'}`}>
+                    {/* Status Icon */}
+                    <div className="selection-card__icon">
+                      {isWon && <span className="selection-card__icon-won">✓</span>}
+                      {isLost && <span className="selection-card__icon-lost">✗</span>}
+                      {isPending && <span className="selection-card__icon-pending">◷</span>}
+                    </div>
+                    
+                    {/* Selection Content */}
+                    <div className="selection-card__content">
+                      {selection.home_team && (
+                        <div className="selection-card__fixture">
+                          <strong>{selection.home_team}</strong>
+                          <span className="selection-card__vs">vs</span>
+                          <strong>{selection.away_team}</strong>
+                        </div>
+                      )}
+                      
+                      {/* Score Display (if available) */}
+                      {selection.home_score !== undefined && selection.away_score !== undefined && (
+                        <div className="selection-card__score">
+                          <span>{selection.home_score}</span>
+                          <span className="selection-card__score-sep">-</span>
+                          <span>{selection.away_score}</span>
+                        </div>
+                      )}
+                      
+                      <div className="selection-card__market">
+                        {selection.market && <span className="selection-card__market-name">{selection.market}</span>}
+                        <span className="selection-card__pick">{selection.selection || selection.outcome_key || 'Selection unavailable'}</span>
+                      </div>
+                      
+                      <div className="selection-card__meta">
+                        <span className="selection-card__odds">
+                          {Number(selection.odds) > 0 ? `@ ${Number(selection.odds).toFixed(2)}` : 'Odds unavailable'}
+                        </span>
+                        <span className="selection-card__time">
+                          {formatStartTime(selection.start_time)}
+                        </span>
+                      </div>
+                      
+                      {selectionStatus && (
+                        <div className="selection-card__status">
+                          {selectionStatus}
+                        </div>
+                      )}
+                    </div>
+                  </div>;
+                })}
+              </div>}
+              
+              {expanded && refreshWarning && <p className="bet-card__warning" role="status">{refreshWarning}</p>}
+            </article>;
+          }) : (
+            <div className="bet-history-empty">
+              <p>{normalBets.length ? `No ${betFilter.toLowerCase()} bets.` : 'No bets yet.'}</p>
+            </div>
+          )}
         </div>
         <Pagination page={accountPage} count={filteredBets.length} onChange={setAccountPage} label="Bet history pages" />
       </div>

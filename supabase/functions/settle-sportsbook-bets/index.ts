@@ -6,6 +6,8 @@ type ProviderResult = {
   homeScore: number;
   awayScore: number;
   score: string;
+  htScore?: [number, number];
+  goalTimes?: Array<{ team: '1' | '2'; time: string }>;
 };
 
 type ProviderEvent = {
@@ -138,12 +140,33 @@ function parseFinalResults(payload: ProviderPayload): ProviderResult[] {
         if (!/^(?:nt|ended)$/i.test(period) || !event?.i) continue;
         const score = /^(\d+)\s*[:\-]\s*(\d+)$/.exec(String(event.s || '').trim());
         if (!score) continue;
+        
+        // Parse half-time score if available (from event.htScore or similar field)
+        const htScore = event?.htScore ? /^(\d+)\s*[:\-]\s*(\d+)$/.exec(String(event.htScore).trim()) : null;
+        
+        // Parse goal times (M1 for home, M2 for away)
+        const goalTimes = [];
+        if (Array.isArray(event?.M1)) {
+          event.M1.forEach(time => goalTimes.push({ team: '1', time: String(time) }));
+        }
+        if (Array.isArray(event?.M2)) {
+          event.M2.forEach(time => goalTimes.push({ team: '2', time: String(time) }));
+        }
+        // Sort by time
+        goalTimes.sort((a, b) => {
+          const timeA = parseInt(a.time.replace(/\D/g, '')) || 0;
+          const timeB = parseInt(b.time.replace(/\D/g, '')) || 0;
+          return timeA - timeB;
+        });
+        
         results.push({
           matchId: String(event.i),
           sportId,
           homeScore: Number(score[1]),
           awayScore: Number(score[2]),
           score: `${score[1]}:${score[2]}`,
+          htScore: htScore ? [Number(htScore[1]), Number(htScore[2])] : undefined,
+          goalTimes: goalTimes.length > 0 ? goalTimes : undefined,
         });
       }
     }
