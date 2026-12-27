@@ -1,4 +1,4 @@
-import 'dotenv/config';
+﻿import 'dotenv/config';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -88,6 +88,7 @@ const FIXTURES_CACHE_TTL = 60 * 1000;
 const supabaseUrl = process.env.SUPABASE_URL?.trim() || 'https://iuhqaxncpiskqtjyfyuy.supabase.co';
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim() || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml1aHFheG5jcGlza3F0anlmeXV5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NTM0NzksImV4cCI6MjExMzMyOTQ3OX0.UFdwQJFIkiagTg3SnPjXzISIoBi2d9Gr_1hZxXbfb8g';
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+const settlementCronSecret = process.env.SPORTSBOOK_SETTLEMENT_CRON_SECRET?.trim() || '';
 const publicSiteUrl = (process.env.PUBLIC_SITE_URL?.trim() || 'https://vyrobet.co.ke').replace(/\/+$/, '');
 const safaricomShortcode = process.env.SAFARICOM_SHORTCODE?.trim()
   || process.env.MPESA_SHORTCODE?.trim()
@@ -145,6 +146,27 @@ async function readJsonBody(request) {
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch (error) {
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+async function readJsonBodyLarge(request, maxBytes = 512 * 1024) {
+  const chunks = [];
+  let totalSize = 0;
+  for await (const chunk of request) {
+    totalSize += chunk.length;
+    if (totalSize > maxBytes) {
+      const error = new Error('Request body is too large.');
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  if (!chunks.length) return [];
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch (error) {
@@ -459,13 +481,35 @@ async function loadCasinoGamesCatalog() {
   }
 }
 
-async function handleCasinoGames(response) {
+async function handleCasinoGames(request, response) {
   try {
     const catalog = await loadCasinoGamesCatalog();
     const apiKey = process.env.PUSHVAULT_API_KEY?.trim() || '';
     const apiSecret = process.env.PUSHVAULT_API_SECRET?.trim() || '';
+    
+    // Parse pagination parameters from query string
+    const url = new URL(request.url || '/', 'http://localhost');
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1'));
+    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '60')));
+    
+    // Calculate pagination
+    const totalGames = catalog.games.length;
+    const totalPages = Math.ceil(totalGames / limit);
+    const startIndex = (page - 1) * limit;
+    const endIndex = startIndex + limit;
+    const paginatedGames = catalog.games.slice(startIndex, endIndex);
+    
     sendJson(response, 200, {
-      ...catalog,
+      games: paginatedGames,
+      pagination: {
+        page,
+        limit,
+        total: totalGames,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1
+      },
+      source: catalog.source,
       realMoneyLaunchEnabled: catalog.source === 'catalog'
         && Boolean(apiKey && apiSecret && pushvaultPartnerCode && supabaseServiceRoleKey && pushvaultRealMoneyEnabled),
     });
@@ -893,7 +937,7 @@ async function getAllSportsFixtures(day) {
     result.fixtures.failures.forEach((failure) => {
       failures.push({
         id: `${sport.id}:${failure.id}`,
-        name: `${sport.name} · ${failure.name}`,
+        name: `${sport.name} Â· ${failure.name}`,
       });
     });
     result.fixtures.matches.forEach((match) => {
@@ -1241,6 +1285,142 @@ async function handleResults(requestUrl, response) {
   }
 }
 
+// Fire-and-forget: call the settlement edge function after results are saved
+function triggerSettlement() {
+  if (!settlementCronSecret || !supabaseUrl) return;
+  const edgeUrl = `${supabaseUrl}/functions/v1/settle-sportsbook-bets`;
+  fetch(edgeUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-cron-secret': settlementCronSecret,
+    },
+    body: '{}',
+    signal: AbortSignal.timeout(60000),
+  })
+    .then(async (res) => {
+      const text = await res.text();
+      console.info(`[settlement] triggered → HTTP ${res.status}: ${text}`);
+    })
+    .catch((err) => console.warn('[settlement] trigger failed:', err.message));
+}
+
+async function handleResultsSave(request, response) {
+  if (request.method !== 'POST') {
+    response.setHeader('Allow', 'POST');
+    sendJson(response, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  try {
+    const rows = await readJsonBodyLarge(request);
+    if (!Array.isArray(rows) || !rows.length) {
+      sendJson(response, 400, { error: 'Expected a non-empty array of results.' });
+      return;
+    }
+    // Validate and sanitise each row
+    const records = rows.flatMap((r) => {
+      if (!r.matchId || r.homeScore == null || r.awayScore == null) return [];
+      return [{
+        match_id:         String(r.matchId),
+        sport_id:         String(r.sportId        || ''),
+        sport_name:       String(r.sportName       || ''),
+        competition_id:   String(r.competitionId   || ''),
+        competition_name: String(r.competitionName || ''),
+        home_team:        String(r.homeTeam        || ''),
+        away_team:        String(r.awayTeam        || ''),
+        fixture_name:     String(r.fixtureName     || `${r.homeTeam} vs ${r.awayTeam}`),
+        home_score:       Number(r.homeScore),
+        away_score:       Number(r.awayScore),
+        score:            String(r.score           || `${r.homeScore}:${r.awayScore}`),
+        status_label:     String(r.statusLabel     || 'FT'),
+        start_time:       String(r.startTime       || ''),
+        confirmed_at:     String(r.confirmedAt     || new Date().toISOString()),
+      }];
+    });
+    if (!records.length) {
+      sendJson(response, 400, { error: 'No valid result rows found.' });
+      return;
+    }
+    // Upsert to Supabase (conflict on match_id + sport_id = update score)
+    const sbResponse = await fetch(
+      `${supabaseUrl}/rest/v1/match_results`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          apikey: supabaseServiceRoleKey,
+          Authorization: `Bearer ${supabaseServiceRoleKey}`,
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify(records),
+        signal: AbortSignal.timeout(15000),
+      }
+    );
+    if (!sbResponse.ok) {
+      const err = await sbResponse.text();
+      console.error('match_results upsert error:', err);
+      sendJson(response, 502, { error: 'Failed to save results to database.' });
+      return;
+    }
+    sendJson(response, 200, { saved: records.length });
+    // Trigger settlement immediately after new results are saved
+    triggerSettlement();
+  } catch (error) {
+    console.error('handleResultsSave error:', error);
+    sendJson(response, 500, { error: 'Internal server error saving results.' });
+  }
+}
+
+async function handleResultsList(requestUrl, response) {
+  try {
+    const limit  = Math.min(Number(requestUrl.searchParams.get('limit')  || 1000), 1000);
+    const offset = Math.max(Number(requestUrl.searchParams.get('offset') || 0),    0);
+    const sportId = String(requestUrl.searchParams.get('sport_id') || '').trim();
+
+    let url = `${supabaseUrl}/rest/v1/match_results?select=*&order=confirmed_at.desc&limit=${limit}&offset=${offset}`;
+    if (sportId) url += `&sport_id=eq.${encodeURIComponent(sportId)}`;
+
+    const sbResponse = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        apikey: supabaseServiceRoleKey,
+        Authorization: `Bearer ${supabaseServiceRoleKey}`,
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!sbResponse.ok) {
+      const err = await sbResponse.text();
+      console.error('match_results fetch error:', err);
+      sendJson(response, 502, { error: 'Failed to fetch results from database.' });
+      return;
+    }
+    const rows = await sbResponse.json();
+    // Map snake_case DB columns back to camelCase for the client
+    const results = rows.map((r) => ({
+      matchId:         r.match_id,
+      sportId:         r.sport_id,
+      sportName:       r.sport_name,
+      competitionId:   r.competition_id,
+      competitionName: r.competition_name,
+      homeTeam:        r.home_team,
+      awayTeam:        r.away_team,
+      fixtureName:     r.fixture_name,
+      homeScore:       r.home_score,
+      awayScore:       r.away_score,
+      score:           r.score,
+      statusLabel:     r.status_label,
+      startTime:       r.start_time,
+      confirmedAt:     r.confirmed_at,
+    }));
+    response.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+    sendJson(response, 200, { results, total: results.length });
+  } catch (error) {
+    console.error('handleResultsList error:', error);
+    sendJson(response, 500, { error: 'Internal server error fetching results.' });
+  }
+}
+
 async function handleVyroLeague(requestUrl, response) {
   const league = String(requestUrl.searchParams.get('league') || 'all').trim().toLowerCase();
   const leagueFilters = {
@@ -1396,34 +1576,15 @@ async function handleBonusBet(request, response) {
   }
 }
 
-async function handleEvents(requestUrl, response, request) {
-  if (requestUrl.pathname === '/api/pay/deposit') {
-    await handlePayDeposit(request, response);
-    return;
-  }
-  if (requestUrl.pathname === '/api/pay/withdraw') {
-    await handlePayWithdraw(request, response);
-    return;
-  }
-  if (requestUrl.pathname === '/api/pay/callback/c2b' || requestUrl.pathname === '/api/pay/callback/b2c') {
-    await handlePayCallback(request, response);
-    return;
-  }
-  const requestedDay = String(requestUrl.searchParams.get('day') || '').trim();
-  const day = requestedDay ? resolveDay(requestedDay) : null;
-  const sportId = requestUrl.searchParams.get('sport_id');
-  const competitionId = requestUrl.searchParams.get('competition_id');
-  if (requestedDay && !day) {
-    sendJson(response, 400, { error: 'Provide a valid day in YYYY-MM-DD format.' });
-    return;
-  }
-
-  async function handlePayDeposit(request, response) {
+async function handlePayDeposit(request, response) {
     if (request.method !== 'POST') {
       response.setHeader('Allow', 'POST');
       sendJson(response, 405, { error: 'Method not allowed.' });
       return;
     }
+    
+    let transactionReference = null;
+    
     try {
       const user = await verifySupabaseUser(request);
       const body = await readJsonBody(request);
@@ -1445,11 +1606,28 @@ async function handleEvents(requestUrl, response, request) {
         sendJson(response, 400, { error: 'Register a valid Kenyan phone number before depositing.' });
         return;
       }
+      
+      console.log('[STK Push] Starting deposit request:', {
+        amount: Math.round(amount),
+        phone: phone.replace(/\d(?=\d{4})/g, '*'), // Mask phone for security
+        userId: user.id,
+      });
+      
       const timestamp = getSafaricomTimestamp();
       const password = Buffer.from(`${safaricomShortcode}${safaricomPasskey}${timestamp}`).toString('base64');
-      const token = await getSafaricomAccessToken();
+      
+      let token;
+      try {
+        token = await getSafaricomAccessToken();
+        console.log('[STK Push] Successfully obtained Safaricom access token');
+      } catch (tokenError) {
+        console.error('[STK Push] Failed to get access token:', tokenError.message);
+        sendJson(response, 502, { error: 'Unable to authenticate with Safaricom. Please try again.' });
+        return;
+      }
+      
       const callbackUrl = getSafaricomCallbackUrl(safaricomCallbackUrl, '/api/pay/callback/c2b');
-      const transactionReference = randomUUID();
+      transactionReference = randomUUID();
       await supabaseRpc('create_m_pesa_deposit_request', {
         p_user_id: user.id,
         p_amount: Math.round(amount),
@@ -1457,6 +1635,8 @@ async function handleEvents(requestUrl, response, request) {
         p_external_reference: transactionReference,
         p_method: 'M-Pesa STK Push',
       });
+      
+      console.log('[STK Push] Making request to Safaricom API');
       const stkResponse = await fetch(`${getSafaricomBaseUrl()}/mpesa/stkpush/v1/processrequest`, {
         method: 'POST',
         headers: {
@@ -1478,7 +1658,37 @@ async function handleEvents(requestUrl, response, request) {
         }),
         signal: AbortSignal.timeout(15000),
       });
-      const stkPayload = await stkResponse.json();
+      
+      console.log('[STK Push] Received response:', {
+        status: stkResponse.status,
+        statusText: stkResponse.statusText,
+        headers: Object.fromEntries(stkResponse.headers.entries()),
+      });
+      
+      // Check if response has content before parsing
+      const responseText = await stkResponse.text();
+      console.log('[STK Push] Response body:', responseText);
+      
+      if (!responseText || responseText.trim() === '') {
+        await supabaseRpc('fail_m_pesa_deposit', {
+          p_external_reference: transactionReference,
+          p_reason: 'Safaricom API returned empty response',
+        });
+        throw new Error('Safaricom API returned empty response. Please try again.');
+      }
+      
+      let stkPayload;
+      try {
+        stkPayload = JSON.parse(responseText);
+      } catch (parseError) {
+        console.error('Failed to parse Safaricom response:', responseText);
+        await supabaseRpc('fail_m_pesa_deposit', {
+          p_external_reference: transactionReference,
+          p_reason: `Invalid Safaricom response: ${parseError.message}`,
+        });
+        throw new Error('Safaricom API returned invalid response. Please try again.');
+      }
+      
       if (!stkResponse.ok || !stkPayload.CheckoutRequestID) {
         if (!stkResponse.ok) {
           await supabaseRpc('fail_m_pesa_deposit', {
@@ -1498,12 +1708,36 @@ async function handleEvents(requestUrl, response, request) {
         message: 'STK Push sent. Enter your M-Pesa PIN to complete the deposit.',
       });
     } catch (error) {
-      console.error('M-Pesa deposit request failed:', error);
-      sendJson(response, error.statusCode || 502, { error: error.message || 'Unable to start the M-Pesa deposit.' });
+      console.error('[STK Push] Error caught in deposit handler:', error);
+      
+      // Try to fail the transaction if we have a reference
+      if (transactionReference) {
+        try {
+          await supabaseRpc('fail_m_pesa_deposit', {
+            p_external_reference: transactionReference,
+            p_reason: error.message || 'Deposit request failed',
+          });
+        } catch (failError) {
+          console.error('[STK Push] Failed to mark transaction as failed:', failError);
+        }
+      }
+      
+      // Always send a JSON response
+      const statusCode = error.statusCode || 502;
+      const errorMessage = error.message || 'Unable to start the M-Pesa deposit. Please try again.';
+      
+      try {
+        sendJson(response, statusCode, { error: errorMessage });
+      } catch (sendError) {
+        console.error('[STK Push] Failed to send error response:', sendError);
+        // Last resort - try to send plain text
+        response.writeHead(statusCode, { 'Content-Type': 'text/plain' });
+        response.end(errorMessage);
+      }
     }
-  }
+}
 
-  async function handlePayWithdraw(request, response) {
+async function handlePayWithdraw(request, response) {
     if (request.method !== 'POST') {
       response.setHeader('Allow', 'POST');
       sendJson(response, 405, { error: 'Method not allowed.' });
@@ -1587,9 +1821,9 @@ async function handleEvents(requestUrl, response, request) {
       console.error('M-Pesa withdrawal request failed:', error);
       sendJson(response, error.statusCode || 502, { error: error.message || 'Unable to start the M-Pesa withdrawal.' });
     }
-  }
+}
 
-  async function handlePayCallback(request, response) {
+async function handlePayCallback(request, response) {
     if (request.method !== 'POST') {
       response.setHeader('Allow', 'POST');
       sendJson(response, 405, { error: 'Method not allowed.' });
@@ -1693,7 +1927,17 @@ async function handleEvents(requestUrl, response, request) {
       console.error('M-Pesa callback failed:', error);
       sendJson(response, error.statusCode || 500, { error: error.message || 'Unable to process M-Pesa callback.' });
     }
+}
+async function handleEvents(requestUrl, response, request) {
+  const requestedDay = String(requestUrl.searchParams.get('day') || '').trim();
+  const day = requestedDay ? resolveDay(requestedDay) : null;
+  const sportId = requestUrl.searchParams.get('sport_id');
+  const competitionId = requestUrl.searchParams.get('competition_id');
+  if (requestedDay && !day) {
+    sendJson(response, 400, { error: 'Provide a valid day in YYYY-MM-DD format.' });
+    return;
   }
+
   if (!sportsCatalog.some((sport) => sport.id === sportId) || (competitionId && !/^\d+$/.test(competitionId))) {
     sendJson(response, 400, { error: 'Choose a supported sport and valid competition.' });
     return;
@@ -1796,7 +2040,7 @@ const strippedApiPaths = new Set([
 const server = createServer(async (request, response) => {
   try {
     const requestUrl = new URL(request.url || '/', 'http://localhost');
-    if (strippedApiPaths.has(requestUrl.pathname)
+    if ((strippedApiPaths.has(requestUrl.pathname) || requestUrl.pathname.startsWith("/pay/") || requestUrl.pathname.startsWith("/casino/") || requestUrl.pathname.startsWith("/admin/casino/") || requestUrl.pathname.startsWith("/aviator/") || requestUrl.pathname.startsWith("/bonus-bet"))
       && (requestUrl.pathname !== '/live' || String(request.headers.accept || '').includes('application/json'))) {
       requestUrl.pathname = `/api${requestUrl.pathname}`;
     }
@@ -1823,15 +2067,28 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (requestUrl.pathname === '/api/pay/deposit') {
-      await handleEvents(requestUrl, response, request);
+      await handlePayDeposit(request, response);
       return;
     }
     if (requestUrl.pathname === '/api/pay/withdraw') {
-      await handleEvents(requestUrl, response, request);
+      await handlePayWithdraw(request, response);
       return;
     }
     if (requestUrl.pathname === '/api/pay/callback/c2b' || requestUrl.pathname === '/api/pay/callback/b2c') {
-      await handleEvents(requestUrl, response, request);
+      await handlePayCallback(request, response);
+      return;
+    }
+    if (requestUrl.pathname === '/api/results/save') {
+      await handleResultsSave(request, response);
+      return;
+    }
+    if (requestUrl.pathname === '/api/results/list') {
+      await handleResultsList(requestUrl, response);
+      return;
+    }
+    if (requestUrl.pathname === '/api/settle') {
+      triggerSettlement();
+      sendJson(response, 200, { triggered: true });
       return;
     }
     if (requestUrl.pathname === '/api/catalog' || requestUrl.pathname === '/api/events' || requestUrl.pathname === '/api/events/all' || requestUrl.pathname === '/api/vyro-league' || requestUrl.pathname === '/api/live' || requestUrl.pathname === '/api/casino/games' || requestUrl.pathname === '/api/results' || requestUrl.pathname === '/api/event-markets') {
@@ -1842,7 +2099,7 @@ const server = createServer(async (request, response) => {
       }
       if (requestUrl.pathname === '/api/catalog') await handleCatalog(requestUrl, response);
       else if (requestUrl.pathname === '/api/event-markets') await handleEventMarkets(requestUrl, response);
-      else if (requestUrl.pathname === '/api/casino/games') await handleCasinoGames(response);
+      else if (requestUrl.pathname === '/api/casino/games') await handleCasinoGames(request, response);
       else if (requestUrl.pathname === '/api/live') await handleLive(requestUrl, response);
       else if (requestUrl.pathname === '/api/events/all') await handleAllEvents(requestUrl, response);
       else if (requestUrl.pathname === '/api/vyro-league') await handleVyroLeague(requestUrl, response);
