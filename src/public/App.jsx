@@ -5879,7 +5879,19 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
     </div>}
     {accountTab === 'profile' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">PROFILE</p><h3>Account details</h3><form className="account-form" onSubmit={saveProfile}><label htmlFor="profile-name">Full name</label><input id="profile-name" name="name" type="text" defaultValue={account.name || ''} required /><label htmlFor="profile-email">Email address</label><input id="profile-email" name="email" type="email" defaultValue={account.email || ''} required /><label htmlFor="profile-phone">Registered mobile number</label><input id="profile-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={account.phone || ''} placeholder="0712 345 678" required /><button className="button button--primary" type="submit">Save profile</button></form></div></div>}
     {accountTab === 'limits' && <ResponsibleGamingPanel />}
-    {accountTab === 'referrals' && <ReferralPanel account={account} entries={referralEntries} counts={referralCounts} history={referralHistory} loading={referralLoading} error={referralError} copyStatus={referralCopyStatus} onCopy={copyReferralLink} />}
+    {accountTab === 'referrals' && <ReferralPanel 
+      account={account} 
+      entries={referralEntries} 
+      counts={referralCounts} 
+      history={referralHistory} 
+      loading={referralLoading} 
+      error={referralError} 
+      copyStatus={referralCopyStatus} 
+      onCopy={copyReferralLink}
+      referralReward={referralReward}
+      referralPool={referralPool}
+      referralPrizes={referralPrizes}
+    />}
   </section>;
 }
 
@@ -6112,7 +6124,7 @@ function ResponsibleGamingPanel() {
   </div>;
 }
 
-function ReferralPanel({ account, entries, counts, history, loading, error, copyStatus, onCopy }) {
+function ReferralPanel({ account, entries, counts, history, loading, error, copyStatus, onCopy, referralReward, referralPool, referralPrizes }) {
   const referralLink = account.referralCode
     ? `${window.location.origin}/?ref=${encodeURIComponent(account.referralCode)}`
     : '';
