@@ -5442,6 +5442,55 @@ function App() {
             const predictions = bet.predictions || [];
             const isDaily = String(bet.market || '').startsWith('Daily');
             
+            // Calculate correct predictions by comparing with actual results
+            const betLegs = Array.isArray(bet.bet_legs) ? bet.bet_legs : [];
+            let correctCount = 0;
+            let settledCount = 0;
+            
+            betLegs.forEach((leg) => {
+              const matchId = String(leg.match_id || '');
+              const sportIdVal = String(leg.sport_id || '');
+              const result = sportsBookResults.find((item) => 
+                String(item.matchId) === matchId && 
+                (!sportIdVal || !item.sportId || String(item.sportId) === sportIdVal)
+              );
+              
+              if (result && result.score) {
+                settledCount++;
+                const parts = String(result.score).split(':').map(Number);
+                if (parts.length === 2) {
+                  const actualOutcome = parts[0] > parts[1] ? '1' : parts[0] < parts[1] ? '2' : 'X';
+                  const prediction = String(leg.outcome || leg.selection || '').trim();
+                  if (prediction === actualOutcome) {
+                    correctCount++;
+                  }
+                }
+              }
+            });
+            
+            // Determine tier based on correct predictions
+            const totalGames = betLegs.length;
+            const isFullySettled = settledCount === totalGames && totalGames > 0;
+            let tierInfo = null;
+            
+            if (isFullySettled) {
+              const dailyTiers = [
+                { min: 13, label: '13/13 Perfect Score', percentage: 50 },
+                { min: 12, label: '12/13 Near Perfect', percentage: 40 },
+                { min: 11, label: '11/13 Great Score', percentage: 30 },
+                { min: 10, label: '10/13 Good Score', percentage: 20 }
+              ];
+              
+              const weeklyTiers = [
+                { min: 17, label: '17/17 Perfect Score', percentage: 50 },
+                { min: 16, label: '16/17 Near Perfect', percentage: 30 },
+                { min: 15, label: '15/17 Great Score', percentage: 20 }
+              ];
+              
+              const tiers = isDaily ? dailyTiers : weeklyTiers;
+              tierInfo = tiers.find(t => correctCount >= t.min);
+            }
+            
             return <article key={bet.id} className={`bet-card jackpot-bet-card bet-card--${bet.status.toLowerCase()}`}>
               {/* Card Header */}
               <div className="bet-card__header">
@@ -5467,12 +5516,14 @@ function App() {
                   <strong className="bet-card__summary-value">{kes(bet.stake)}</strong>
                 </div>
                 <div className="bet-card__summary-item">
-                  <span className="bet-card__summary-label">Games</span>
-                  <strong className="bet-card__summary-value">{predictions.length}</strong>
+                  <span className="bet-card__summary-label">Score</span>
+                  <strong className={`bet-card__summary-value${tierInfo ? ' bet-card__summary-value--winning' : ''}`}>
+                    {correctCount}/{totalGames}
+                  </strong>
                 </div>
                 <div className="bet-card__summary-item">
-                  <span className="bet-card__summary-label">Correct</span>
-                  <strong className="bet-card__summary-value">{predictions.filter((p) => p && p !== '?').length}/{predictions.length}</strong>
+                  <span className="bet-card__summary-label">Results</span>
+                  <strong className="bet-card__summary-value">{settledCount}/{totalGames}</strong>
                 </div>
                 <button 
                   className="bet-card__expand-btn" 
@@ -5480,19 +5531,66 @@ function App() {
                   aria-expanded={expanded}
                   onClick={() => setExpandedBetIds((ids) => expanded ? ids.filter((id) => id !== String(bet.id)) : [...ids, String(bet.id)])}
                 >
-                  {expanded ? '▲ Hide Predictions' : '▼ View Predictions'}
+                  {expanded ? '▲ Hide Details' : '▼ View Details'}
                 </button>
               </div>
+              
+              {/* Tier Badge - Show if won a tier */}
+              {tierInfo && (
+                <div className="jackpot-bet-tier">
+                  <span className="jackpot-bet-tier__icon">🏆</span>
+                  <div className="jackpot-bet-tier__info">
+                    <strong>{tierInfo.label}</strong>
+                    <span>Winners share {tierInfo.percentage}% of prize pool equally</span>
+                  </div>
+                </div>
+              )}
               
               {/* Predictions Grid - Only show when expanded */}
               {expanded && (
                 <div className="jackpot-predictions-grid">
-                  {predictions.map((outcome, index) => (
-                    <div key={index} className="jackpot-prediction-cell">
-                      <span className="jackpot-prediction-cell__number">Game {index + 1}</span>
-                      <span className="jackpot-prediction-cell__outcome">{outcome || '?'}</span>
-                    </div>
-                  ))}
+                  {betLegs.map((leg, index) => {
+                    const matchId = String(leg.match_id || '');
+                    const sportIdVal = String(leg.sport_id || '');
+                    const result = sportsBookResults.find((item) => 
+                      String(item.matchId) === matchId && 
+                      (!sportIdVal || !item.sportId || String(item.sportId) === sportIdVal)
+                    );
+                    
+                    let actualOutcome = '?';
+                    let isCorrect = null;
+                    
+                    if (result && result.score) {
+                      const parts = String(result.score).split(':').map(Number);
+                      if (parts.length === 2) {
+                        actualOutcome = parts[0] > parts[1] ? '1' : parts[0] < parts[1] ? '2' : 'X';
+                        const prediction = String(leg.outcome || leg.selection || '').trim();
+                        isCorrect = prediction === actualOutcome;
+                      }
+                    }
+                    
+                    return (
+                      <div key={index} className={`jackpot-prediction-cell${isCorrect === true ? ' jackpot-prediction-cell--correct' : isCorrect === false ? ' jackpot-prediction-cell--wrong' : ''}`}>
+                        <span className="jackpot-prediction-cell__number">Game {index + 1}</span>
+                        <div className="jackpot-prediction-cell__teams">
+                          <small>{leg.home_team || 'Home'} vs {leg.away_team || 'Away'}</small>
+                        </div>
+                        <div className="jackpot-prediction-cell__outcomes">
+                          <span className="jackpot-prediction-cell__prediction">
+                            Your pick: <strong>{leg.outcome || leg.selection || '?'}</strong>
+                          </span>
+                          <span className="jackpot-prediction-cell__result">
+                            Result: <strong>{actualOutcome}</strong>
+                          </span>
+                        </div>
+                        {isCorrect !== null && (
+                          <span className={`jackpot-prediction-cell__status${isCorrect ? ' is-correct' : ' is-wrong'}`}>
+                            {isCorrect ? '✓' : '✗'}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </article>;
