@@ -5559,13 +5559,16 @@ function App() {
                     
                     let actualOutcome = '?';
                     let isCorrect = null;
+                    const prediction = String(leg.outcome || leg.selection || '').trim();
                     
                     if (result && result.score) {
                       const parts = String(result.score).split(':').map(Number);
-                      if (parts.length === 2) {
+                      if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
                         actualOutcome = parts[0] > parts[1] ? '1' : parts[0] < parts[1] ? '2' : 'X';
-                        const prediction = String(leg.outcome || leg.selection || '').trim();
-                        isCorrect = prediction === actualOutcome;
+                        // Only mark as correct/wrong if prediction exists and result exists
+                        if (prediction && prediction !== '?') {
+                          isCorrect = prediction === actualOutcome;
+                        }
                       }
                     }
                     
@@ -5577,7 +5580,7 @@ function App() {
                         </div>
                         <div className="jackpot-prediction-cell__outcomes">
                           <span className="jackpot-prediction-cell__prediction">
-                            Your pick: <strong>{leg.outcome || leg.selection || '?'}</strong>
+                            Your pick: <strong>{prediction || '?'}</strong>
                           </span>
                           <span className="jackpot-prediction-cell__result">
                             Result: <strong>{actualOutcome}</strong>
