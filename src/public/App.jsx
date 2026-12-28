@@ -1204,7 +1204,29 @@ function App() {
   const [leaderboardEntries, setLeaderboardEntries] = useState([]);
   const [leaderboardWeek, setLeaderboardWeek] = useState(null);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
-  const [promoSettings, setPromoSettings] = useState({ leaderboard: null, referrals: null });
+  const [promoSettings, setPromoSettings] = useState({ 
+    leaderboard: { 
+      enabled: true, 
+      settings: { 
+        weekly_pool: 10000, 
+        prizes: [
+          { rank: 1, amount: 2500 }, { rank: 2, amount: 1800 }, { rank: 3, amount: 1200 },
+          { rank: 4, amount: 1000 }, { rank: 5, amount: 800 }, { rank: 6, amount: 700 },
+          { rank: 7, amount: 600 }, { rank: 8, amount: 500 }, { rank: 9, amount: 450 }, { rank: 10, amount: 450 }
+        ]
+      }
+    },
+    referrals: { 
+      enabled: true, 
+      settings: { 
+        per_referral_reward: 10, 
+        weekly_pool: 1500, 
+        weekly_prizes: [
+          { rank: 1, amount: 750 }, { rank: 2, amount: 450 }, { rank: 3, amount: 300 }
+        ]
+      }
+    }
+  });
   const [userPosition, setUserPosition] = useState(null);
   const [faqCategory, setFaqCategory] = useState(0);
   const [faqOpen, setFaqOpen] = useState(null);
@@ -1558,23 +1580,18 @@ function App() {
         
         if (error) throw error;
         
-        const leaderboard = data?.find(p => p.id === 'leaderboard') || null;
-        const referrals = data?.find(p => p.id === 'referrals') || null;
-        
-        setPromoSettings({ leaderboard, referrals });
+        if (data && data.length > 0) {
+          const leaderboard = data.find(p => p.id === 'leaderboard');
+          const referrals = data.find(p => p.id === 'referrals');
+          
+          setPromoSettings(prev => ({
+            leaderboard: leaderboard || prev.leaderboard,
+            referrals: referrals || prev.referrals
+          }));
+        }
       } catch (error) {
         console.error('Failed to load promo settings:', error);
-        // Set defaults if loading fails
-        setPromoSettings({
-          leaderboard: { enabled: true, settings: { weekly_pool: 10000, prizes: [
-            { rank: 1, amount: 2500 }, { rank: 2, amount: 1800 }, { rank: 3, amount: 1200 },
-            { rank: 4, amount: 1000 }, { rank: 5, amount: 800 }, { rank: 6, amount: 700 },
-            { rank: 7, amount: 600 }, { rank: 8, amount: 500 }, { rank: 9, amount: 450 }, { rank: 10, amount: 450 }
-          ]}},
-          referrals: { enabled: true, settings: { per_referral_reward: 10, weekly_pool: 1500, weekly_prizes: [
-            { rank: 1, amount: 750 }, { rank: 2, amount: 450 }, { rank: 3, amount: 300 }
-          ]}}
-        });
+        // Keep using defaults from initial state
       }
     };
     
