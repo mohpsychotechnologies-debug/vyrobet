@@ -6124,8 +6124,8 @@ function ResponsibleGamingPanel() {
   </div>;
 }
 
-function ReferralPanel({ account, entries, counts, history, loading, error, copyStatus, onCopy, referralReward, referralPool, referralPrizes }) {
-  const referralLink = account.referralCode
+function ReferralPanel({ account = {}, entries = [], counts = { verified: 0, pending: 0, ineligible: 0 }, history = [], loading = false, error = null, copyStatus = '', onCopy = () => {}, referralReward = 10, referralPool = 1500, referralPrizes = [{ rank: 1, amount: 750 }, { rank: 2, amount: 450 }, { rank: 3, amount: 300 }] }) {
+  const referralLink = account?.referralCode
     ? `${window.location.origin}/?ref=${encodeURIComponent(account.referralCode)}`
     : '';
   const shareText = `Join Vyrobet with my referral link: ${referralLink} Register and verify your email so I can earn KSh 10.`;
