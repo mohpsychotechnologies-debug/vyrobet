@@ -4723,7 +4723,7 @@ function App() {
       })()}
     </section>}
 
-    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} referralEntries={referralEntries} referralCounts={referralCounts} referralHistory={referralHistory} referralLoading={referralLoading} referralError={referralError} referralCopyStatus={referralCopyStatus} copyReferralLink={copyReferralLink} />}
+    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} referralEntries={referralEntries} referralCounts={referralCounts} referralHistory={referralHistory} referralLoading={referralLoading} referralError={referralError} referralCopyStatus={referralCopyStatus} copyReferralLink={copyReferralLink} referralReward={referralReward} referralPool={referralPool} referralPrizes={referralPrizes} />}
 
     {page === 'results' && <section className="results-page">
       <div className="results-page__hero">
@@ -5479,7 +5479,7 @@ function providerDayOf(value) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
-function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage, referralEntries, referralCounts, referralHistory, referralLoading, referralError, referralCopyStatus, copyReferralLink }) {
+function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage, referralEntries, referralCounts, referralHistory, referralLoading, referralError, referralCopyStatus, copyReferralLink, referralReward, referralPool, referralPrizes }) {
   const transactions = getPlayerTransactionHistory(rawTransactions);
   const [legStatuses, setLegStatuses] = useState({});
   const [refreshWarning, setRefreshWarning] = useState('');
