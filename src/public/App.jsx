@@ -1595,6 +1595,22 @@ function App() {
     };
   }, [supabase]);
 
+  // Memoized promo values for display
+  const leaderboardPrizes = useMemo(() => {
+    return promoSettings.leaderboard?.settings?.prizes || [
+      { rank: 1, amount: 2500 }, { rank: 2, amount: 1800 }, { rank: 3, amount: 1200 },
+      { rank: 4, amount: 1000 }, { rank: 5, amount: 800 }, { rank: 6, amount: 700 },
+      { rank: 7, amount: 600 }, { rank: 8, amount: 500 }, { rank: 9, amount: 450 }, { rank: 10, amount: 450 }
+    ];
+  }, [promoSettings]);
+  
+  const leaderboardPool = useMemo(() => promoSettings.leaderboard?.settings?.weekly_pool || 10000, [promoSettings]);
+  const referralReward = useMemo(() => promoSettings.referrals?.settings?.per_referral_reward || 10, [promoSettings]);
+  const referralPool = useMemo(() => promoSettings.referrals?.settings?.weekly_pool || 1500, [promoSettings]);
+  const referralPrizes = useMemo(() => promoSettings.referrals?.settings?.weekly_prizes || [
+    { rank: 1, amount: 750 }, { rank: 2, amount: 450 }, { rank: 3, amount: 300 }
+  ], [promoSettings]);
+
   useEffect(() => {
     if (!catalogReady) return undefined;
     let alive = true;
