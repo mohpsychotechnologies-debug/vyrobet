@@ -1393,7 +1393,18 @@ function App() {
     const leagueConfig = rows.find((item) => item.key === 'vyro_league')?.value || {};
     const historyRaw = rows.find((item) => item.key === 'jackpot_history')?.value;
     const jackpotHistory = Array.isArray(historyRaw) ? historyRaw : [];
-    setAdminState({ daily: jackpotConfig.daily || {}, weekly: jackpotConfig.weekly || {}, vyroLeague: leagueConfig, jackpotHistory });
+    
+    // Load jackpot promo settings for prize tiers
+    const { data: promoData } = await supabase.from('promo_settings').select('*').in('id', ['jackpot_daily', 'jackpot_weekly']);
+    const dailyPromo = promoData?.find(p => p.id === 'jackpot_daily')?.settings || {};
+    const weeklyPromo = promoData?.find(p => p.id === 'jackpot_weekly')?.settings || {};
+    
+    setAdminState({ 
+      daily: { ...jackpotConfig.daily, ...dailyPromo }, 
+      weekly: { ...jackpotConfig.weekly, ...weeklyPromo }, 
+      vyroLeague: leagueConfig, 
+      jackpotHistory 
+    });
     const byLeague = {};
     (games.data || []).forEach((row) => {
       (byLeague[row.league_key] ||= []).push({
@@ -4645,7 +4656,34 @@ function App() {
       </div>
       
       <div className="jackpot-period-menu" role="group" aria-label="Jackpot periods"><button className={`category-option${jackpotType === 'weekly' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'weekly'} onClick={() => setJackpotType('weekly')}>Weekly Jackpot</button><button className={`category-option${jackpotType === 'daily' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'daily'} onClick={() => setJackpotType('daily')}>Daily Jackpot</button><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" onClick={() => setJackpotBetsModal(true)}><span>My bets</span><span>{jackpotBets.length}</span></button></div>
-      <section className="collection-panel"><h3>{jackpotType === 'daily' ? 'Daily Jackpot' : 'Weekly Jackpot'}</h3><div className="jackpot-details"><dl className="jackpot-metrics"><div className="jackpot-metric"><dt>Jackpot amount</dt><dd>{kes(jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000))}</dd></div><div className="jackpot-metric"><dt>Games</dt><dd>{jackpotGames.length}<small>Selected by admin</small></dd></div><div className="jackpot-metric"><dt>Bonus starts at</dt><dd>{jackpotConfig.bonus || (jackpotType === 'daily' ? 10 : 15)} / {jackpotGames.length}<small>Correct predictions</small></dd></div><div className="jackpot-metric"><dt>Stake per entry</dt><dd>{kes(jackpotConfig.stake || (jackpotType === 'daily' ? 20 : 49))}</dd></div></dl><p className="jackpot-admin-note">The {jackpotGames.length || (jackpotType === 'daily' ? 13 : 17)} games for each {jackpotType === 'daily' ? 'Daily' : 'Weekly'} Jackpot round are selected by admin.</p>
+      <section className="collection-panel"><h3>{jackpotType === 'daily' ? 'Daily Jackpot' : 'Weekly Jackpot'}</h3><div className="jackpot-details"><dl className="jackpot-metrics"><div className="jackpot-metric"><dt>Jackpot amount</dt><dd>{kes(jackpotConfig.total_prize || jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000))}</dd></div><div className="jackpot-metric"><dt>Games</dt><dd>{jackpotGames.length}<small>Selected by admin</small></dd></div><div className="jackpot-metric"><dt>Bonus starts at</dt><dd>{jackpotConfig.bonus || (jackpotType === 'daily' ? 10 : 15)} / {jackpotGames.length}<small>Correct predictions</small></dd></div><div className="jackpot-metric"><dt>Stake per entry</dt><dd>{kes(jackpotConfig.stake_per_entry || jackpotConfig.stake || (jackpotType === 'daily' ? 20 : 49))}</dd></div></dl>
+        
+        {jackpotConfig.tiers && jackpotConfig.tiers.length > 0 && (
+          <div className="jackpot-prize-breakdown">
+            <p className="eyebrow eyebrow--small">PRIZE BREAKDOWN</p>
+            <h4>How winners share the jackpot</h4>
+            <div className="jackpot-tiers">
+              {jackpotConfig.tiers.map((tier, index) => {
+                const prizeAmount = (jackpotConfig.total_prize || jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000)) * tier.percentage / 100;
+                return (
+                  <div className="jackpot-tier" key={index}>
+                    <div className="jackpot-tier__header">
+                      <strong>{tier.label || `${tier.correct}/${jackpotConfig.total_games || (jackpotType === 'daily' ? 13 : 17)} correct`}</strong>
+                      <span>{tier.percentage}% of prize pool</span>
+                    </div>
+                    <div className="jackpot-tier__prize">
+                      <span>All winners share</span>
+                      <strong>{kes(prizeAmount)}</strong>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="jackpot-tier-note">Winners in each tier share the prize amount equally. For example, if 5 players get {jackpotType === 'daily' ? '13/13' : '17/17'} correct, they each receive {kes((jackpotConfig.total_prize || jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000)) * (jackpotConfig.tiers[0]?.percentage || 50) / 100 / 5)}.</p>
+          </div>
+        )}
+        
+        <p className="jackpot-admin-note">The {jackpotGames.length || (jackpotType === 'daily' ? 13 : 17)} games for each {jackpotType === 'daily' ? 'Daily' : 'Weekly'} Jackpot round are selected by admin.</p>
         <div className="jackpot-results-section"><section className="jackpot-results"><p className="eyebrow eyebrow--small">RESULTS</p><h4>Winning combination</h4><div className={`jackpot-results-placeholder${matchedCount === jackpotGames.length && jackpotGames.length ? ' is-settled' : ''}`} aria-live="polite">{!jackpotGames.length ? 'Winning combination results will appear here when published.' : <><strong className={`jackpot-results__status${matchedCount < jackpotGames.length ? ' is-pending' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? ' is-won' : ' is-lost'}`}>{matchedCount < jackpotGames.length ? `Waiting for final results · ${matchedCount}/${jackpotGames.length}` : !Object.keys(jackpotPredictions[jackpotType]).length ? 'Winning combination complete · No entry submitted' : jackpotCorrect === jackpotGames.length ? 'Jackpot entry won' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? 'Bonus qualification reached' : 'Jackpot entry lost'}</strong><div className="jackpot-results__combination">{jackpotOutcomes.map((outcome, index) => <span className="jackpot-results__outcome" key={index} aria-label={outcome ? `Game ${index + 1}: ${outcome}` : `Game ${index + 1}: result pending`}>{outcome || '?'}</span>)}</div><span className="jackpot-results__summary">{matchedCount < jackpotGames.length ? 'The winning combination updates as sportsbook fixtures finish.' : `${jackpotCorrect}/${jackpotGames.length} predictions match final results.`}</span></>}</div></section></div>
         <div className="jackpot-admin-games">{jackpotGames.length ? jackpotGames.map((game, index) => {
           const fixture = game.fixture || {};

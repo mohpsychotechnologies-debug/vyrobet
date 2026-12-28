@@ -3420,3 +3420,84 @@ body {
   .limits-help-text { padding: 10px; font-size: 10px; line-height: 1.5; border-radius: 6px; }
   .limits-help-text a { font-size: 10px; }
 }
+
+/* Jackpot Prize Breakdown */
+.jackpot-prize-breakdown {
+  margin: 2rem 0 1.5rem;
+  padding: 1.5rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+}
+
+.jackpot-prize-breakdown h4 {
+  margin: 0.5rem 0 1rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.jackpot-tiers {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.jackpot-tier {
+  padding: 1rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+}
+
+.jackpot-tier__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.jackpot-tier__header strong {
+  font-size: 0.9375rem;
+  color: #fff;
+}
+
+.jackpot-tier__header span {
+  font-size: 0.875rem;
+  color: #22c55e;
+  font-weight: 500;
+}
+
+.jackpot-tier__prize {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.jackpot-tier__prize span {
+  font-size: 0.8125rem;
+  opacity: 0.7;
+}
+
+.jackpot-tier__prize strong {
+  font-size: 1.125rem;
+  color: #22c55e;
+}
+
+.jackpot-tier-note {
+  font-size: 0.8125rem;
+  opacity: 0.6;
+  margin: 0;
+  line-height: 1.5;
+}
+
+@media (max-width: 768px) {
+  .jackpot-prize-breakdown {
+    padding: 1rem;
+  }
+  
+  .jackpot-tier {
+    padding: 0.875rem;
+  }
+}
