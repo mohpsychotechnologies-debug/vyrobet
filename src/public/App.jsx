@@ -5559,17 +5559,41 @@ function App() {
                     
                     let actualOutcome = '?';
                     let isCorrect = null;
+                    
+                    // Get the actual prediction value (1, X, or 2)
                     const prediction = String(leg.outcome || leg.selection || '').trim();
+                    
+                    // Determine what to display for the prediction
+                    let predictionDisplay = prediction;
+                    if (prediction === '1') {
+                      predictionDisplay = leg.home_team || '1';
+                    } else if (prediction === '2') {
+                      predictionDisplay = leg.away_team || '2';
+                    } else if (prediction === 'X') {
+                      predictionDisplay = 'Draw';
+                    }
                     
                     if (result && result.score) {
                       const parts = String(result.score).split(':').map(Number);
                       if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+                        // Determine actual outcome as 1, X, or 2
                         actualOutcome = parts[0] > parts[1] ? '1' : parts[0] < parts[1] ? '2' : 'X';
-                        // Only mark as correct/wrong if prediction exists and result exists
+                        
+                        // Compare prediction (1, X, 2) with actual outcome (1, X, 2)
                         if (prediction && prediction !== '?') {
                           isCorrect = prediction === actualOutcome;
                         }
                       }
+                    }
+                    
+                    // Display actual outcome as team name or Draw
+                    let outcomeDisplay = actualOutcome;
+                    if (actualOutcome === '1') {
+                      outcomeDisplay = leg.home_team || '1';
+                    } else if (actualOutcome === '2') {
+                      outcomeDisplay = leg.away_team || '2';
+                    } else if (actualOutcome === 'X') {
+                      outcomeDisplay = 'Draw';
                     }
                     
                     return (
@@ -5580,10 +5604,10 @@ function App() {
                         </div>
                         <div className="jackpot-prediction-cell__outcomes">
                           <span className="jackpot-prediction-cell__prediction">
-                            Your pick: <strong>{prediction || '?'}</strong>
+                            Your pick: <strong>{predictionDisplay}</strong>
                           </span>
                           <span className="jackpot-prediction-cell__result">
-                            Result: <strong>{actualOutcome}</strong>
+                            Result: <strong>{outcomeDisplay}</strong>
                           </span>
                         </div>
                         {isCorrect !== null && (
