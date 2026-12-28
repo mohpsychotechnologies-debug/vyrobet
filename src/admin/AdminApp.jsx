@@ -461,6 +461,239 @@ function PromoControls() {
   );
 }
 
+function JackpotControls() {
+  const [jackpots, setJackpots] = useState({ daily: null, weekly: null });
+  const [editedJackpots, setEditedJackpots] = useState({ daily: null, weekly: null });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState({});
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const loadJackpotSettings = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true);
+    setError('');
+    try {
+      const { data, error } = await supabase
+        .from('promo_settings')
+        .select('*')
+        .in('id', ['jackpot_daily', 'jackpot_weekly']);
+      
+      if (error) throw error;
+      
+      const daily = data?.find(p => p.id === 'jackpot_daily') || null;
+      const weekly = data?.find(p => p.id === 'jackpot_weekly') || null;
+      
+      setJackpots({ daily, weekly });
+      setEditedJackpots({ daily, weekly });
+    } catch (err) {
+      console.error('Unable to load jackpot settings:', err);
+      setError(err.message || 'Unable to load jackpot settings.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadJackpotSettings();
+  }, [loadJackpotSettings]);
+
+  const saveJackpotSettings = async (jackpotId) => {
+    if (!supabase) return;
+    setSaving(prev => ({ ...prev, [jackpotId]: true }));
+    setError('');
+    setSuccess('');
+    try {
+      const edited = editedJackpots[jackpotId];
+      if (!edited) throw new Error('No changes to save.');
+
+      const { error } = await supabase
+        .from('promo_settings')
+        .update({ 
+          settings: edited.settings,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', `jackpot_${jackpotId}`);
+
+      if (error) throw error;
+
+      await loadJackpotSettings();
+      setSuccess(`${jackpotId === 'daily' ? 'Daily' : 'Weekly'} jackpot rewards updated successfully.`);
+      
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      console.error(`Unable to save ${jackpotId} jackpot settings:`, err);
+      setError(err.message || 'Unable to save changes.');
+    } finally {
+      setSaving(prev => ({ ...prev, [jackpotId]: false }));
+    }
+  };
+
+  const updateJackpotField = (jackpotType, field, value) => {
+    setEditedJackpots(prev => ({
+      ...prev,
+      [jackpotType]: {
+        ...prev[jackpotType],
+        settings: {
+          ...prev[jackpotType]?.settings,
+          [field]: Number(value)
+        }
+      }
+    }));
+  };
+
+  const updateJackpotTierPercentage = (jackpotType, correct, percentage) => {
+    setEditedJackpots(prev => {
+      const tiers = [...(prev[jackpotType]?.settings?.tiers || [])];
+      const index = tiers.findIndex(t => t.correct === correct);
+      if (index >= 0) {
+        tiers[index] = { ...tiers[index], percentage: Number(percentage) };
+      }
+      return {
+        ...prev,
+        [jackpotType]: {
+          ...prev[jackpotType],
+          settings: {
+            ...prev[jackpotType]?.settings,
+            tiers
+          }
+        }
+      };
+    });
+  };
+
+  if (loading) return <p className="admin-status">Loading jackpot settings...</p>;
+  if (error) return <p className="admin-error">{error}</p>;
+
+  return (
+    <div className="admin-grid admin-grid--two">
+      {success && <p className="admin-success" style={{ gridColumn: '1 / -1' }}>{success}</p>}
+      
+      {/* Daily Jackpot */}
+      <article className="admin-card">
+        <CardHeading eyebrow="DAILY JACKPOT" title="Prize Configuration">
+          <span className="admin-pill">13 games</span>
+        </CardHeading>
+
+        {editedJackpots.daily && (
+          <div className="admin-form">
+            <label>
+              Total Prize Pool (KSh)
+              <input
+                type="number"
+                value={editedJackpots.daily.settings?.total_prize || 100000}
+                disabled={saving.daily}
+                onChange={(e) => updateJackpotField('daily', 'total_prize', e.target.value)}
+              />
+            </label>
+
+            <label>
+              Stake Per Entry (KSh)
+              <input
+                type="number"
+                value={editedJackpots.daily.settings?.stake_per_entry || 20}
+                disabled={saving.daily}
+                onChange={(e) => updateJackpotField('daily', 'stake_per_entry', e.target.value)}
+              />
+            </label>
+
+            <div style={{ marginTop: '1.5rem' }}>
+              <strong style={{ display: 'block', marginBottom: '0.5rem' }}>Prize Distribution Tiers</strong>
+              <p style={{ fontSize: '0.875rem', marginBottom: '1rem', opacity: 0.7 }}>
+                Winners share the percentage of total prize equally within their tier.
+              </p>
+              
+              {(editedJackpots.daily.settings?.tiers || []).map((tier, index) => (
+                <label key={tier.correct}>
+                  {tier.label} - {tier.percentage}% of prize pool
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={tier.percentage}
+                    disabled={saving.daily}
+                    onChange={(e) => updateJackpotTierPercentage('daily', tier.correct, e.target.value)}
+                  />
+                </label>
+              ))}
+            </div>
+
+            <button
+              className="admin-button admin-button--primary"
+              disabled={saving.daily}
+              onClick={() => saveJackpotSettings('daily')}
+              style={{ marginTop: '1.5rem' }}
+            >
+              {saving.daily ? 'Saving...' : 'Save Daily Jackpot'}
+            </button>
+          </div>
+        )}
+      </article>
+
+      {/* Weekly Jackpot */}
+      <article className="admin-card">
+        <CardHeading eyebrow="WEEKLY JACKPOT" title="Prize Configuration">
+          <span className="admin-pill">17 games</span>
+        </CardHeading>
+
+        {editedJackpots.weekly && (
+          <div className="admin-form">
+            <label>
+              Total Prize Pool (KSh)
+              <input
+                type="number"
+                value={editedJackpots.weekly.settings?.total_prize || 500000}
+                disabled={saving.weekly}
+                onChange={(e) => updateJackpotField('weekly', 'total_prize', e.target.value)}
+              />
+            </label>
+
+            <label>
+              Stake Per Entry (KSh)
+              <input
+                type="number"
+                value={editedJackpots.weekly.settings?.stake_per_entry || 50}
+                disabled={saving.weekly}
+                onChange={(e) => updateJackpotField('weekly', 'stake_per_entry', e.target.value)}
+              />
+            </label>
+
+            <div style={{ marginTop: '1.5rem' }}>
+              <strong style={{ display: 'block', marginBottom: '0.5rem' }}>Prize Distribution Tiers</strong>
+              <p style={{ fontSize: '0.875rem', marginBottom: '1rem', opacity: 0.7 }}>
+                Winners share the percentage of total prize equally within their tier.
+              </p>
+              
+              {(editedJackpots.weekly.settings?.tiers || []).map((tier, index) => (
+                <label key={tier.correct}>
+                  {tier.label} - {tier.percentage}% of prize pool
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={tier.percentage}
+                    disabled={saving.weekly}
+                    onChange={(e) => updateJackpotTierPercentage('weekly', tier.correct, e.target.value)}
+                  />
+                </label>
+              ))}
+            </div>
+
+            <button
+              className="admin-button admin-button--primary"
+              disabled={saving.weekly}
+              onClick={() => saveJackpotSettings('weekly')}
+              style={{ marginTop: '1.5rem' }}
+            >
+              {saving.weekly ? 'Saving...' : 'Save Weekly Jackpot'}
+            </button>
+          </div>
+        )}
+      </article>
+    </div>
+  );
+}
+
 export default function AdminApp() {
   const [state, setState] = useState(readStoredState);
   const [section, setSection] = useState('overview');
@@ -1431,6 +1664,10 @@ export default function AdminApp() {
         <div style={{ marginTop: '3rem' }}></div>
         <SectionHeading eyebrow="PROMO CAMPAIGNS" title="Leaderboard & Referral Controls" detail="Pause/resume promotional campaigns and update reward amounts." />
         <PromoControls />
+        
+        <div style={{ marginTop: '3rem' }}></div>
+        <SectionHeading eyebrow="JACKPOT PRIZES" title="Jackpot Reward Configuration" detail="Update total prize pools and tiered prize distribution percentages." />
+        <JackpotControls />
       </section>}
 
       {section === 'settings' && <section className="admin-section">
