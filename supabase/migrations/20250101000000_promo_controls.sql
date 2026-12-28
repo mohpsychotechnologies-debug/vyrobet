@@ -38,10 +38,14 @@ INSERT INTO public.promo_settings (id, enabled, settings) VALUES
   ))
 ON CONFLICT (id) DO NOTHING;
 
+-- Grant permissions to authenticated users
+GRANT SELECT ON public.promo_settings TO authenticated;
+GRANT UPDATE ON public.promo_settings TO authenticated;
+
 -- Enable RLS
 ALTER TABLE public.promo_settings ENABLE ROW LEVEL SECURITY;
 
--- Allow public read (so users can see if promos are active)
+-- Allow everyone to read promo settings
 DROP POLICY IF EXISTS "Anyone can read promo settings" ON public.promo_settings;
 CREATE POLICY "Anyone can read promo settings" ON public.promo_settings
   FOR SELECT USING (TRUE);
@@ -50,8 +54,17 @@ CREATE POLICY "Anyone can read promo settings" ON public.promo_settings
 DROP POLICY IF EXISTS "Only admins can update promo settings" ON public.promo_settings;
 CREATE POLICY "Only admins can update promo settings" ON public.promo_settings
   FOR UPDATE USING (
-    auth.uid() IN (
-      SELECT user_id FROM public.account_profiles WHERE is_admin = TRUE
+    EXISTS (
+      SELECT 1 FROM public.account_profiles 
+      WHERE user_id = auth.uid() 
+      AND is_admin = TRUE
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.account_profiles 
+      WHERE user_id = auth.uid() 
+      AND is_admin = TRUE
     )
   );
 
