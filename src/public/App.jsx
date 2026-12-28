@@ -3871,7 +3871,7 @@ function App() {
           <p className="eyebrow eyebrow--small">FEATURED OFFER</p>
           <p className="promotion-card__description">
             {currentPromotion.slug === 'refer-and-win' 
-              ? `Earn ${kes(referralReward)} when a friend registers through your referral link and verifies their email. The weekly top three share ${kes(referralPool)}: ${kes(referralPrizes[0].amount)}, ${kes(referralPrizes[1].amount)}, and ${kes(referralPrizes[2].amount)}.`
+              ? `Earn ${kes(referralReward)} when a friend registers through your referral link and verifies their email. The weekly top three share ${kes(referralPool)}: ${kes(referralPrizes[0]?.amount || 750)}, ${kes(referralPrizes[1]?.amount || 450)}, and ${kes(referralPrizes[2]?.amount || 300)}.`
               : currentPromotion.description
             }
           </p>
@@ -3880,7 +3880,7 @@ function App() {
             <ul>{currentPromotion.terms.map((term, idx) => {
               if (currentPromotion.slug === 'refer-and-win') {
                 if (idx === 1) return <li key={term}>{kes(referralReward)} is credited for each successful, verified referral.</li>;
-                if (idx === 2) return <li key={term}>The weekly top-three prize pool is shared as {kes(referralPrizes[0].amount)} for first place, {kes(referralPrizes[1].amount)} for second, and {kes(referralPrizes[2].amount)} for third.</li>;
+                if (idx === 2) return <li key={term}>The weekly top-three prize pool is shared as {kes(referralPrizes[0]?.amount || 750)} for first place, {kes(referralPrizes[1]?.amount || 450)} for second, and {kes(referralPrizes[2]?.amount || 300)} for third.</li>;
               }
               return <li key={term}>{term}</li>;
             })}</ul>
@@ -6118,7 +6118,7 @@ function ReferralPanel({ account, entries, counts, history, loading, error, copy
       </div>
       <div className="referral-rewards">
         <article><span>Successful referral</span><strong>{kes(referralReward)}</strong><small>Credited to your cash balance after email verification.</small></article>
-        <article><span>Weekly prize pool</span><strong>{kes(referralPool)}</strong><small>Top three referrers win {kes(referralPrizes[0].amount)}, {kes(referralPrizes[1].amount)}, and {kes(referralPrizes[2].amount)}.</small></article>
+        <article><span>Weekly prize pool</span><strong>{kes(referralPool)}</strong><small>Top three referrers win {kes(referralPrizes[0]?.amount || 750)}, {kes(referralPrizes[1]?.amount || 450)}, and {kes(referralPrizes[2]?.amount || 300)}.</small></article>
       </div>
       <div className="referral-share-card">
         <div>
@@ -6184,7 +6184,7 @@ function ReferralPanel({ account, entries, counts, history, loading, error, copy
                 <strong>{Number(entry.prize_amount) ? kes(entry.prize_amount) : '—'}</strong>
               </div>)}
             </div> : <p className="referral-empty">No verified referrals yet this week. Share your link to get on the leaderboard.</p>}
-        <p className="referral-note">Each week runs Monday 00:00 through Sunday 23:59 EAT. Referred accounts count after email verification. If counts tie, the user whose last counted signup was verified earlier ranks higher; any remaining tie uses a fixed account-ID order. The {kes(referralPrizes[0].amount)} / {kes(referralPrizes[1].amount)} / {kes(referralPrizes[2].amount)} prizes are credited after settlement, scheduled for Monday at 03:30 EAT.</p>
+        <p className="referral-note">Each week runs Monday 00:00 through Sunday 23:59 EAT. Referred accounts count after email verification. If counts tie, the user whose last counted signup was verified earlier ranks higher; any remaining tie uses a fixed account-ID order. The {kes(referralPrizes[0]?.amount || 750)} / {kes(referralPrizes[1]?.amount || 450)} / {kes(referralPrizes[2]?.amount || 300)} prizes are credited after settlement, scheduled for Monday at 03:30 EAT.</p>
       </div>
     </section>
   </div>;
