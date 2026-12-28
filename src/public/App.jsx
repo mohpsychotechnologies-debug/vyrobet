@@ -1204,6 +1204,7 @@ function App() {
   const [leaderboardEntries, setLeaderboardEntries] = useState([]);
   const [leaderboardWeek, setLeaderboardWeek] = useState(null);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [promoSettings, setPromoSettings] = useState({ leaderboard: null, referrals: null });
   const [userPosition, setUserPosition] = useState(null);
   const [faqCategory, setFaqCategory] = useState(0);
   const [faqOpen, setFaqOpen] = useState(null);
@@ -1543,6 +1544,56 @@ function App() {
   // Re-fetch catalog only when the requested day changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [day, catalogReload]);
+  
+  // Load promo settings
+  useEffect(() => {
+    if (!supabase) return;
+    
+    const loadPromoSettings = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('promo_settings')
+          .select('*')
+          .in('id', ['leaderboard', 'referrals']);
+        
+        if (error) throw error;
+        
+        const leaderboard = data?.find(p => p.id === 'leaderboard') || null;
+        const referrals = data?.find(p => p.id === 'referrals') || null;
+        
+        setPromoSettings({ leaderboard, referrals });
+      } catch (error) {
+        console.error('Failed to load promo settings:', error);
+        // Set defaults if loading fails
+        setPromoSettings({
+          leaderboard: { enabled: true, settings: { weekly_pool: 10000, prizes: [
+            { rank: 1, amount: 2500 }, { rank: 2, amount: 1800 }, { rank: 3, amount: 1200 },
+            { rank: 4, amount: 1000 }, { rank: 5, amount: 800 }, { rank: 6, amount: 700 },
+            { rank: 7, amount: 600 }, { rank: 8, amount: 500 }, { rank: 9, amount: 450 }, { rank: 10, amount: 450 }
+          ]}},
+          referrals: { enabled: true, settings: { per_referral_reward: 10, weekly_pool: 1500, weekly_prizes: [
+            { rank: 1, amount: 750 }, { rank: 2, amount: 450 }, { rank: 3, amount: 300 }
+          ]}}
+        });
+      }
+    };
+    
+    loadPromoSettings();
+    
+    // Subscribe to changes
+    const subscription = supabase
+      .channel('promo_settings_changes')
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'promo_settings'
+      }, loadPromoSettings)
+      .subscribe();
+    
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [supabase]);
 
   useEffect(() => {
     if (!catalogReady) return undefined;
@@ -3802,10 +3853,21 @@ function App() {
         </div>
         <div className="promotion-card__content">
           <p className="eyebrow eyebrow--small">FEATURED OFFER</p>
-          <p className="promotion-card__description">{currentPromotion.description}</p>
+          <p className="promotion-card__description">
+            {currentPromotion.slug === 'refer-and-win' 
+              ? `Earn ${kes(referralReward)} when a friend registers through your referral link and verifies their email. The weekly top three share ${kes(referralPool)}: ${kes(referralPrizes[0].amount)}, ${kes(referralPrizes[1].amount)}, and ${kes(referralPrizes[2].amount)}.`
+              : currentPromotion.description
+            }
+          </p>
           {currentPromotion.terms && <div className="promotion-detail__terms">
             <h3>Terms &amp; Conditions</h3>
-            <ul>{currentPromotion.terms.map((term) => <li key={term}>{term}</li>)}</ul>
+            <ul>{currentPromotion.terms.map((term, idx) => {
+              if (currentPromotion.slug === 'refer-and-win') {
+                if (idx === 1) return <li key={term}>{kes(referralReward)} is credited for each successful, verified referral.</li>;
+                if (idx === 2) return <li key={term}>The weekly top-three prize pool is shared as {kes(referralPrizes[0].amount)} for first place, {kes(referralPrizes[1].amount)} for second, and {kes(referralPrizes[2].amount)} for third.</li>;
+              }
+              return <li key={term}>{term}</li>;
+            })}</ul>
           </div>}
           <button className="button button--primary promotion-card__button" type="button" onClick={() => goTo(currentPromotion.destination)}>{currentPromotion.action}</button>
           <button className="promotion-detail__back" type="button" onClick={() => openPage('promotions')}>Back to all promotions</button>
@@ -3818,7 +3880,7 @@ function App() {
         <div>
           <p className="eyebrow eyebrow--small">WEEKLY COMPETITION</p>
           <h2 id="leaderboard-title">Leaderboard</h2>
-          <p className="leaderboard-subtitle">Top 30 bet placers this week · Top 10 share KSh 10,000</p>
+          <p className="leaderboard-subtitle">Top 30 bet placers this week · Top 10 share {kes(leaderboardPool)}</p>
         </div>
         {leaderboardWeek && (
           <div className="leaderboard-week-info">
@@ -3832,28 +3894,20 @@ function App() {
         <div className="leaderboard-prize-pool__header">
           <h3>Weekly Prize Pool</h3>
           <div className="leaderboard-prize-pool__total">
-            <span className="leaderboard-prize-pool__amount">KSh 10,000</span>
+            <span className="leaderboard-prize-pool__amount">{kes(leaderboardPool)}</span>
             <span className="leaderboard-prize-pool__label">Total Prizes</span>
           </div>
         </div>
         <div className="leaderboard-prize-pool__breakdown">
-          {[
-            { rank: 1, prize: 2500, emoji: '🥇' },
-            { rank: 2, prize: 1800, emoji: '🥈' },
-            { rank: 3, prize: 1200, emoji: '🥉' },
-            { rank: 4, prize: 1000 },
-            { rank: 5, prize: 800 },
-            { rank: 6, prize: 700 },
-            { rank: 7, prize: 600 },
-            { rank: 8, prize: 500 },
-            { rank: 9, prize: 450 },
-            { rank: 10, prize: 450 },
-          ].map(({ rank, prize, emoji }) => (
-            <div key={rank} className={`leaderboard-prize-item${rank <= 3 ? ' leaderboard-prize-item--podium' : ''}`}>
-              <span className="leaderboard-prize-item__rank">{emoji || `#${rank}`}</span>
-              <span className="leaderboard-prize-item__amount">{kes(prize)}</span>
-            </div>
-          ))}
+          {leaderboardPrizes.map((prizeData) => {
+            const emoji = prizeData.rank === 1 ? '🥇' : prizeData.rank === 2 ? '🥈' : prizeData.rank === 3 ? '🥉' : null;
+            return (
+              <div key={prizeData.rank} className={`leaderboard-prize-item${prizeData.rank <= 3 ? ' leaderboard-prize-item--podium' : ''}`}>
+                <span className="leaderboard-prize-item__rank">{emoji || `#${prizeData.rank}`}</span>
+                <span className="leaderboard-prize-item__amount">{kes(prizeData.amount)}</span>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -3942,7 +3996,7 @@ function App() {
               <li>Place cash bets (Sportsbook or SRL) to earn leaderboard points</li>
               <li>Each bet placed counts as 1 point, regardless of stake amount</li>
               <li>Top 30 bet placers appear on the leaderboard every week</li>
-              <li>Top 10 winners share KSh 10,000 prize pool, credited automatically</li>
+              <li>Top 10 winners share {kes(leaderboardPool)} prize pool, credited automatically</li>
               <li>Week runs Sunday to Saturday, prizes paid after settlement</li>
               <li>Virtual and bonus bets do not count toward leaderboard</li>
             </ul>
@@ -6043,12 +6097,12 @@ function ReferralPanel({ account, entries, counts, history, loading, error, copy
         <div>
           <p className="eyebrow eyebrow--small">INVITE FRIENDS</p>
           <h2 id="referral-title">Refer &amp; Win</h2>
-          <p className="leaderboard-subtitle">Earn KSh 10 for each friend who registers and verifies their email.</p>
+          <p className="leaderboard-subtitle">Earn {kes(referralReward)} for each friend who registers and verifies their email.</p>
         </div>
       </div>
       <div className="referral-rewards">
-        <article><span>Successful referral</span><strong>KSh 10</strong><small>Credited to your cash balance after email verification.</small></article>
-        <article><span>Weekly prize pool</span><strong>KSh 1,500</strong><small>Top three referrers win KSh 750, KSh 450, and KSh 300.</small></article>
+        <article><span>Successful referral</span><strong>{kes(referralReward)}</strong><small>Credited to your cash balance after email verification.</small></article>
+        <article><span>Weekly prize pool</span><strong>{kes(referralPool)}</strong><small>Top three referrers win {kes(referralPrizes[0].amount)}, {kes(referralPrizes[1].amount)}, and {kes(referralPrizes[2].amount)}.</small></article>
       </div>
       <div className="referral-share-card">
         <div>
@@ -6101,7 +6155,7 @@ function ReferralPanel({ account, entries, counts, history, loading, error, copy
       <div className="referral-leaderboard">
         <div className="referral-leaderboard__heading">
           <div><p className="eyebrow eyebrow--small">WEEKLY RANKINGS</p><h3>Top referrers this week</h3></div>
-          <span>Top 3 share KSh 1,500</span>
+          <span>Top 3 share {kes(referralPool)}</span>
         </div>
         {loading ? <p className="referral-empty" role="status">Loading referral leaderboard…</p>
           : error ? <p className="referral-error" role="alert">{error}</p>
@@ -6114,7 +6168,7 @@ function ReferralPanel({ account, entries, counts, history, loading, error, copy
                 <strong>{Number(entry.prize_amount) ? kes(entry.prize_amount) : '—'}</strong>
               </div>)}
             </div> : <p className="referral-empty">No verified referrals yet this week. Share your link to get on the leaderboard.</p>}
-        <p className="referral-note">Each week runs Monday 00:00 through Sunday 23:59 EAT. Referred accounts count after email verification. If counts tie, the user whose last counted signup was verified earlier ranks higher; any remaining tie uses a fixed account-ID order. The KSh 750 / 450 / 300 prizes are credited after settlement, scheduled for Monday at 03:30 EAT.</p>
+        <p className="referral-note">Each week runs Monday 00:00 through Sunday 23:59 EAT. Referred accounts count after email verification. If counts tie, the user whose last counted signup was verified earlier ranks higher; any remaining tie uses a fixed account-ID order. The {kes(referralPrizes[0].amount)} / {kes(referralPrizes[1].amount)} / {kes(referralPrizes[2].amount)} prizes are credited after settlement, scheduled for Monday at 03:30 EAT.</p>
       </div>
     </section>
   </div>;
