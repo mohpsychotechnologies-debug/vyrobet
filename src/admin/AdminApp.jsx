@@ -170,6 +170,196 @@ function DataTable({ headers, children, empty, columns, tableClassName = '' }) {
   </table></div>;
 }
 
+function PromoControls() {
+  const [promos, setPromos] = useState({ leaderboard: null, referrals: null });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState({});
+  const [error, setError] = useState('');
+
+  const loadPromoSettings = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true);
+    setError('');
+    try {
+      const { data, error } = await supabase
+        .from('promo_settings')
+        .select('*')
+        .in('id', ['leaderboard', 'referrals']);
+      
+      if (error) throw error;
+      
+      const leaderboard = data?.find(p => p.id === 'leaderboard') || null;
+      const referrals = data?.find(p => p.id === 'referrals') || null;
+      
+      setPromos({ leaderboard, referrals });
+    } catch (err) {
+      console.error('Unable to load promo settings:', err);
+      setError(err.message || 'Unable to load promo settings.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPromoSettings();
+  }, [loadPromoSettings]);
+
+  const updatePromoSetting = async (promoId, field, value) => {
+    if (!supabase) return;
+    setSaving(prev => ({ ...prev, [promoId]: true }));
+    try {
+      const currentPromo = promos[promoId];
+      const updates = field === 'enabled' 
+        ? { enabled: value }
+        : { settings: { ...currentPromo.settings, ...value } };
+
+      const { error } = await supabase
+        .from('promo_settings')
+        .update(updates)
+        .eq('id', promoId);
+
+      if (error) throw error;
+
+      await loadPromoSettings();
+      setError('');
+    } catch (err) {
+      console.error(`Unable to update ${promoId} settings:`, err);
+      setError(err.message || 'Unable to save changes.');
+    } finally {
+      setSaving(prev => ({ ...prev, [promoId]: false }));
+    }
+  };
+
+  const updateLeaderboardPrize = (rank, amount) => {
+    const prizes = [...(promos.leaderboard?.settings?.prizes || [])];
+    const index = prizes.findIndex(p => p.rank === rank);
+    if (index >= 0) {
+      prizes[index] = { ...prizes[index], amount: Number(amount) };
+    }
+    updatePromoSetting('leaderboard', 'settings', { prizes });
+  };
+
+  const updateReferralPrize = (rank, amount) => {
+    const prizes = [...(promos.referrals?.settings?.weekly_prizes || [])];
+    const index = prizes.findIndex(p => p.rank === rank);
+    if (index >= 0) {
+      prizes[index] = { ...prizes[index], amount: Number(amount) };
+    }
+    updatePromoSetting('referrals', 'settings', { weekly_prizes: prizes });
+  };
+
+  if (loading) return <p>Loading promo settings...</p>;
+  if (error && !promos.leaderboard && !promos.referrals) return <p className="admin-error">{error}</p>;
+
+  return (
+    <div className="admin-promo-controls">
+      {/* Leaderboard Controls */}
+      <article className="admin-card">
+        <CardHeading eyebrow="WEEKLY LEADERBOARD" title="Leaderboard Promo">
+          <label className="admin-toggle">
+            <input
+              type="checkbox"
+              checked={promos.leaderboard?.enabled ?? false}
+              disabled={saving.leaderboard}
+              onChange={(e) => updatePromoSetting('leaderboard', 'enabled', e.target.checked)}
+            />
+            <span /> {promos.leaderboard?.enabled ? 'Active' : 'Paused'}
+          </label>
+        </CardHeading>
+        
+        {promos.leaderboard && (
+          <div className="admin-form">
+            <label>
+              Weekly Prize Pool (KSh)
+              <input
+                type="number"
+                value={promos.leaderboard.settings?.weekly_pool || 10000}
+                disabled={saving.leaderboard}
+                onChange={(e) => updatePromoSetting('leaderboard', 'settings', { weekly_pool: Number(e.target.value) })}
+              />
+            </label>
+
+            <div style={{ marginTop: '1.5rem' }}>
+              <strong>Top 10 Prize Distribution:</strong>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
+                {(promos.leaderboard.settings?.prizes || []).map((prize) => (
+                  <label key={prize.rank}>
+                    Rank {prize.rank} (KSh)
+                    <input
+                      type="number"
+                      value={prize.amount}
+                      disabled={saving.leaderboard}
+                      onChange={(e) => updateLeaderboardPrize(prize.rank, e.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </article>
+
+      {/* Referral Controls */}
+      <article className="admin-card">
+        <CardHeading eyebrow="REFERRAL PROGRAM" title="Referral Promo">
+          <label className="admin-toggle">
+            <input
+              type="checkbox"
+              checked={promos.referrals?.enabled ?? false}
+              disabled={saving.referrals}
+              onChange={(e) => updatePromoSetting('referrals', 'enabled', e.target.checked)}
+            />
+            <span /> {promos.referrals?.enabled ? 'Active' : 'Paused'}
+          </label>
+        </CardHeading>
+
+        {promos.referrals && (
+          <div className="admin-form">
+            <label>
+              Reward Per Verified Referral (KSh)
+              <input
+                type="number"
+                value={promos.referrals.settings?.per_referral_reward || 10}
+                disabled={saving.referrals}
+                onChange={(e) => updatePromoSetting('referrals', 'settings', { per_referral_reward: Number(e.target.value) })}
+              />
+            </label>
+
+            <label>
+              Weekly Prize Pool (KSh)
+              <input
+                type="number"
+                value={promos.referrals.settings?.weekly_pool || 1500}
+                disabled={saving.referrals}
+                onChange={(e) => updatePromoSetting('referrals', 'settings', { weekly_pool: Number(e.target.value) })}
+              />
+            </label>
+
+            <div style={{ marginTop: '1.5rem' }}>
+              <strong>Weekly Top 3 Prizes:</strong>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem', marginTop: '1rem' }}>
+                {(promos.referrals.settings?.weekly_prizes || []).map((prize) => (
+                  <label key={prize.rank}>
+                    {prize.rank === 1 ? '1st' : prize.rank === 2 ? '2nd' : '3rd'} Place (KSh)
+                    <input
+                      type="number"
+                      value={prize.amount}
+                      disabled={saving.referrals}
+                      onChange={(e) => updateReferralPrize(prize.rank, e.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </article>
+
+      {error && <p className="admin-error" style={{ marginTop: '1rem' }}>{error}</p>}
+    </div>
+  );
+}
+
 export default function AdminApp() {
   const [state, setState] = useState(readStoredState);
   const [section, setSection] = useState('overview');
@@ -1136,6 +1326,10 @@ export default function AdminApp() {
           persist(next);
           notify('Promotions saved in this browser.');
         }}>Save promotions</button>
+
+        <div style={{ marginTop: '3rem' }}></div>
+        <SectionHeading eyebrow="PROMO CAMPAIGNS" title="Leaderboard & Referral Controls" detail="Pause/resume promotional campaigns and update reward amounts." />
+        <PromoControls />
       </section>}
 
       {section === 'settings' && <section className="admin-section">

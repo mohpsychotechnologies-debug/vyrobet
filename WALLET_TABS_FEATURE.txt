@@ -1,0 +1,166 @@
+═══════════════════════════════════════════════════════════════════════
+ WALLET TABS & ROUTING FEATURE - DEPLOYMENT GUIDE
+═══════════════════════════════════════════════════════════════════════
+
+FEATURES ADDED:
+---------------
+✓ Tabbed interface for Deposit and Withdraw modals
+✓ Direct URL routes: /deposit and /withdraw
+✓ Deposit amount shortcuts (KSh 49, 99, 999, 9999)
+✓ Smooth tab switching with animations
+✓ Icon indicators for each tab (💳 Deposit, 💰 Withdraw)
+✓ Active tab highlighting with purple accent
+
+HOW IT WORKS:
+-------------
+1. TABS IN MODAL:
+   - Both deposit and withdraw modals now have tabs at the top
+   - Click tabs to switch between deposit and withdraw without closing modal
+   - Active tab is highlighted with purple border and icon animation
+
+2. URL ROUTING:
+   - Visit vyrobet.co.ke/deposit → Opens deposit modal automatically
+   - Visit vyrobet.co.ke/withdraw → Opens withdraw modal automatically
+   - Shareable links for direct access to deposit/withdraw
+   - Browser back button closes modal and returns to previous page
+
+3. DEPOSIT SHORTCUTS:
+   - Quick amount buttons below the input field
+   - Click any button to instantly fill that amount
+   - Works seamlessly with the new tab interface
+
+VISUAL DESIGN:
+--------------
+┌─────────────────────────────────────────────────────────┐
+│  [💳 Deposit]  [💰 Withdraw]  ← Tabs                   │
+│  ════════════                                            │
+│                                                          │
+│  M-PESA DEPOSIT                                          │
+│  Deposit                                                 │
+│  ─────────────────────────────────────────────────────  │
+│                                                          │
+│  Amount (KSh)                                            │
+│  [          1000          ]                              │
+│  [KSh 49] [KSh 99] [KSh 999] [KSh 9999]                │
+│                                                          │
+│  Payment method                                          │
+│  [M-Pesa Paybill ▼]                                     │
+│                                                          │
+│  [        Send STK Push        ]                        │
+└─────────────────────────────────────────────────────────┘
+
+TAB STYLING:
+------------
+- Default: Gray text, transparent background
+- Hover: Light purple background, brighter text
+- Active: Purple bottom border, purple background, animated icon
+- Smooth transitions between states
+- Full-width tabs (50% each)
+
+MOBILE RESPONSIVE:
+------------------
+- Tabs stack horizontally (always 2 columns)
+- Smaller padding and fonts on mobile
+- Touch-friendly tap targets
+- Icon animation works on mobile too
+
+URL BEHAVIOR:
+-------------
+Scenario 1: User not logged in
+- Visit /deposit → Redirect to /log-in
+- After login → Open deposit modal on /sports
+
+Scenario 2: User logged in
+- Visit /deposit → Open deposit modal on /sports
+- Visit /withdraw → Open withdraw modal on /sports
+- Share link with friend → Direct access to deposit/withdraw
+
+Scenario 3: Tab switching
+- In deposit modal → Click Withdraw tab → Switches to withdraw
+- In withdraw modal → Click Deposit tab → Switches to deposit
+- URL updates to /sports (keeps modal open)
+
+DEPLOYMENT:
+-----------
+Package: vyrobet-with-wallet-tabs.zip (2.22 MB)
+
+Upload to cPanel:
+1. Login to cPanel → File Manager
+2. Navigate to public_html (or your site root)
+3. Upload vyrobet-with-wallet-tabs.zip
+4. Extract the zip file
+5. Overwrite existing files when prompted
+6. Clear browser cache (Ctrl+Shift+R)
+7. Done! No server restart needed
+
+FILES CHANGED:
+--------------
+✓ dist/assets/main-CanZUfUx.js (tab logic, routing, shortcuts)
+✓ dist/assets/main-B8-DMvJR.css (tab styles, animations)
+✓ dist/index.html (updated asset references)
+
+NO CHANGES TO:
+--------------
+✗ server.mjs (backend not touched)
+✗ Database
+✗ API endpoints
+
+TESTING CHECKLIST:
+------------------
+□ Visit vyrobet.co.ke/deposit → Deposit modal opens
+□ Visit vyrobet.co.ke/withdraw → Withdraw modal opens
+□ Click "Deposit" tab in withdraw modal → Switches to deposit
+□ Click "Withdraw" tab in deposit modal → Switches to withdraw
+□ Click shortcut buttons → Amount fills correctly
+□ Test on mobile → Tabs display in 2 columns
+□ Browser back button → Closes modal
+□ Share /deposit link → Opens deposit for recipient
+
+BROWSER COMPATIBILITY:
+----------------------
+✓ Chrome/Edge (all versions)
+✓ Firefox (all versions)
+✓ Safari (iOS & macOS)
+✓ Mobile browsers (Android & iOS)
+
+CSS ANIMATIONS:
+---------------
+1. Tab Hover: Background fade-in (0.2s)
+2. Tab Active: Border slide-in (0.2s)
+3. Icon Pulse: Scale animation (2s loop)
+4. Tab Switch: Smooth content transition
+
+ACCESSIBILITY:
+--------------
+✓ Tab buttons have proper type="button"
+✓ Active state clearly visible
+✓ Keyboard navigation works
+✓ Focus states styled
+✓ Icon provides visual cue
+✓ Label text for screen readers
+
+FEATURES INCLUDED IN THIS BUILD:
+---------------------------------
+✓ Wallet tabs with routing (NEW!)
+✓ /deposit and /withdraw URLs (NEW!)
+✓ Deposit shortcuts (KSh 49, 99, 999, 9999)
+✓ Card-based bet history with expand/collapse
+✓ Virtual league additional markets (GG/NG, Over/Under)
+✓ Automatic settlement for all virtual markets
+✓ Mobile-optimized betting interface
+
+SHARE THESE URLS:
+-----------------
+Deposit: https://vyrobet.co.ke/deposit
+Withdraw: https://vyrobet.co.ke/withdraw
+Sports: https://vyrobet.co.ke/sports
+Account: https://vyrobet.co.ke/account
+
+USE CASES:
+----------
+1. Marketing: Share /deposit link in SMS campaigns
+2. Support: Send /withdraw link to users asking about withdrawals
+3. Onboarding: Direct new users to /deposit after registration
+4. Promotions: Link to /deposit with specific amount in promotions
+
+═══════════════════════════════════════════════════════════════════════

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deposit Shortcuts Preview - Vyrobet</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 40px 20px;
+      background: #0a0612;
+      color: #f9f6fd;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .preview-container {
+      max-width: 500px;
+      width: 100%;
+    }
+    h1 {
+      text-align: center;
+      color: #c239ff;
+      margin-bottom: 10px;
+    }
+    .subtitle {
+      text-align: center;
+      color: #a89cb8;
+      font-size: 14px;
+      margin-bottom: 40px;
+    }
+    .wallet-modal {
+      padding: 24px;
+      border: 1px solid #3a2b4d;
+      border-radius: 12px;
+      background: #140d1f;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    }
+    .wallet-form {
+      display: grid;
+      gap: 9px;
+    }
+    .wallet-form label {
+      margin-top: 2px;
+      color: #d2c8dc;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .wallet-form input,
+    .wallet-form select {
+      width: 100%;
+      height: 46px;
+      padding: 0 13px;
+      border: 1px solid #4a385a;
+      border-radius: 8px;
+      outline: 0;
+      background: #100c19;
+      color: #eee8f5;
+      font-size: 13px;
+    }
+    .wallet-form input:focus,
+    .wallet-form select:focus {
+      border-color: #a452d8;
+      box-shadow: 0 0 0 3px rgba(182, 60, 226, 0.13);
+    }
+    .deposit-shortcuts {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .deposit-shortcut-btn {
+      height: 38px;
+      padding: 0 12px;
+      border: 1px solid #4a385a;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #1a1324, #120e1a);
+      color: #d2c8dc;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .deposit-shortcut-btn:hover {
+      border-color: #a452d8;
+      background: linear-gradient(135deg, #2a1f3a, #1f1630);
+      color: #d757ff;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(194, 57, 255, 0.2);
+    }
+    .deposit-shortcut-btn:active {
+      transform: translateY(0);
+    }
+    .button--primary {
+      width: 100%;
+      min-height: 46px;
+      margin-top: 6px;
+      padding: 0 24px;
+      border: none;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #c239ff, #9d2fd1);
+      color: white;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .button--primary:hover {
+      background: linear-gradient(135deg, #d757ff, #b048e6);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(194, 57, 255, 0.4);
+    }
+    .feature-badge {
+      display: inline-block;
+      padding: 4px 10px;
+      margin-bottom: 12px;
+      border: 1px solid #634180;
+      border-radius: 999px;
+      background: rgba(194, 57, 255, 0.1);
+      color: #d5aef5;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    @media (max-width: 720px) {
+      .deposit-shortcuts {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 6px;
+      }
+      .deposit-shortcut-btn {
+        height: 36px;
+        font-size: 11px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="preview-container">
+    <h1>✨ New Feature</h1>
+    <p class="subtitle">Quick deposit amount shortcuts</p>
+    
+    <div class="wallet-modal">
+      <span class="feature-badge">New</span>
+      
+      <form class="wallet-form" onsubmit="event.preventDefault(); alert('This is just a preview!');">
+        <label for="deposit-amount">Amount (KSh)</label>
+        <input id="deposit-amount" type="number" min="1" step="1" placeholder="1000">
+        
+        <div class="deposit-shortcuts">
+          <button type="button" class="deposit-shortcut-btn" onclick="document.getElementById('deposit-amount').value = '49'">KSh 49</button>
+          <button type="button" class="deposit-shortcut-btn" onclick="document.getElementById('deposit-amount').value = '99'">KSh 99</button>
+          <button type="button" class="deposit-shortcut-btn" onclick="document.getElementById('deposit-amount').value = '999'">KSh 999</button>
+          <button type="button" class="deposit-shortcut-btn" onclick="document.getElementById('deposit-amount').value = '9999'">KSh 9999</button>
+        </div>
+        
+        <label for="deposit-method">Payment method</label>
+        <select id="deposit-method">
+          <option>M-Pesa Paybill</option>
+        </select>
+        
+        <button class="button--primary" type="submit">Send STK Push</button>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

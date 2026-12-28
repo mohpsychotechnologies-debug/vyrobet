@@ -1,0 +1,132 @@
+═══════════════════════════════════════════════════════════════════════
+ EDGE FUNCTION DEPLOYMENT - QUICK START
+═══════════════════════════════════════════════════════════════════════
+
+🚀 FASTEST METHOD (5 minutes):
+
+1. Install Supabase CLI (run as Administrator):
+   ────────────────────────────────────────────────────────────────────
+   npm install -g supabase
+   ────────────────────────────────────────────────────────────────────
+
+2. Login:
+   ────────────────────────────────────────────────────────────────────
+   supabase login
+   ────────────────────────────────────────────────────────────────────
+
+3. Link your project:
+   ────────────────────────────────────────────────────────────────────
+   cd c:\Users\hp\OneDrive\Desktop\vyrobet
+   supabase link --project-ref YOUR_PROJECT_REF
+   ────────────────────────────────────────────────────────────────────
+   
+   Find YOUR_PROJECT_REF:
+   - Go to: https://supabase.com/dashboard
+   - Look at URL: ...dashboard/project/YOUR_PROJECT_REF
+   - For you, it's probably: iuhqaxncpiskqtjyfyuy
+
+4. Deploy:
+   ────────────────────────────────────────────────────────────────────
+   supabase functions deploy settle-sportsbook-bets
+   ────────────────────────────────────────────────────────────────────
+
+5. Verify:
+   ────────────────────────────────────────────────────────────────────
+   supabase functions logs settle-sportsbook-bets
+   ────────────────────────────────────────────────────────────────────
+
+✅ DONE! Settlement now handles 11 additional markets automatically.
+
+═══════════════════════════════════════════════════════════════════════
+
+📦 ALTERNATIVE: Manual Upload
+
+Can't install CLI? Upload via dashboard:
+
+1. Go to: https://supabase.com/dashboard
+2. Click: Edge Functions → settle-sportsbook-bets
+3. Click: Edit
+4. Paste code from:
+   - index.ts
+   - settlement.js
+5. Click: Deploy
+
+═══════════════════════════════════════════════════════════════════════
+
+🔐 IMPORTANT: Environment Variables
+
+Make sure these are set in Edge Function settings:
+- SUPABASE_URL (auto-set)
+- SUPABASE_SERVICE_ROLE_KEY (auto-set)
+- SPORTSBOOK_SETTLEMENT_CRON_SECRET (you must add this)
+
+Generate secret:
+────────────────────────────────────────────────────────────────────
+openssl rand -base64 32
+────────────────────────────────────────────────────────────────────
+
+Then add it in:
+Dashboard → Project Settings → Edge Functions → Environment Variables
+
+═══════════════════════════════════════════════════════════════════════
+
+✅ WHAT'S DEPLOYED:
+
+NEW Auto-Settled Markets:
+  1. Correct Score
+  2. Draw No Bet
+  3. Total Goals Odd/Even
+  4. Exact Total Goals
+  5. Half Time Result
+  6. Half Time/Full Time
+  7. Half Time Over/Under
+  8. Second Half Winner
+  9. Highest Scoring Half
+ 10. Team to Score First
+ 11. Team to Score Last
+
+UNCHANGED:
+  - Existing auto-settlement (1X2, O/U, GG/NG, Double Chance)
+  - Admin manual settlement
+  - Database
+  - Cron schedule (every 5 minutes)
+
+═══════════════════════════════════════════════════════════════════════
+
+📊 VERIFY IT'S WORKING:
+
+1. Place test bet on "Correct Score"
+2. Wait for match to finish
+3. Check bet settles automatically within 5 minutes
+4. View logs: supabase functions logs settle-sportsbook-bets
+
+═══════════════════════════════════════════════════════════════════════
+
+🐛 TROUBLESHOOTING:
+
+Problem: "Command not found: supabase"
+Fix: Install CLI or use manual upload method
+
+Problem: "Unauthorized"
+Fix: Run 'supabase login' again
+
+Problem: "Function not deploying"
+Fix: Check syntax in index.ts and settlement.js
+
+Problem: "Markets not settling"
+Fix: 
+  1. Check cron job is running (see SQL in guide)
+  2. Check Edge Function logs
+  3. Verify API has HT scores for those matches
+  4. Use manual settlement as backup
+
+═══════════════════════════════════════════════════════════════════════
+
+📚 FULL DOCS:
+
+- EDGE_FUNCTION_DEPLOYMENT_GUIDE.md (detailed steps)
+- AUTO_SETTLEMENT_MARKETS.md (market logic)
+
+═══════════════════════════════════════════════════════════════════════
+
+Need help? admin@vyrosocial.com
