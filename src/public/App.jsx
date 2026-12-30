@@ -6257,16 +6257,25 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
                   let isWon = false;
                   let isLost = false;
                   
-                  const normalizedBetStatus = String(bet.status || '').trim().toLowerCase();
-                  if (normalizedBetStatus === 'won') {
+                  // First check if leg has an individual status (from admin manual settlement)
+                  const legStatus = leg?.status;
+                  if (legStatus === 'Won') {
                     isWon = true;
-                  } else if (normalizedBetStatus === 'lost' || normalizedBetStatus === 'cancelled') {
+                  } else if (legStatus === 'Lost') {
                     isLost = true;
-                  } else if (leg && selectionStatus) {
-                    // Pending bet - evaluate based on score
-                    const outcome = evaluateLegOutcome(leg, selectionStatus);
-                    if (outcome === true) isWon = true;
-                    else if (outcome === false) isLost = true;
+                  } else {
+                    // No individual leg status, use bet-level status or evaluate from score
+                    const normalizedBetStatus = String(bet.status || '').trim().toLowerCase();
+                    if (normalizedBetStatus === 'won') {
+                      isWon = true;
+                    } else if (normalizedBetStatus === 'lost' || normalizedBetStatus === 'cancelled') {
+                      isLost = true;
+                    } else if (leg && selectionStatus) {
+                      // Pending bet - evaluate based on score
+                      const outcome = evaluateLegOutcome(leg, selectionStatus);
+                      if (outcome === true) isWon = true;
+                      else if (outcome === false) isLost = true;
+                    }
                   }
                   
                   const isPending = bet.status === 'Pending' && !isWon && !isLost;

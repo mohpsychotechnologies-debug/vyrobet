@@ -1282,6 +1282,7 @@ export default function AdminApp() {
         p_bet_id: betId,
         p_leg_index: legIndex,
         p_status: status,
+        p_auto_finalize: false,  // Allow settling all legs for record-keeping
       });
       if (error) throw error;
       notify(`Selection ${legIndex + 1} updated to ${status}.`);
