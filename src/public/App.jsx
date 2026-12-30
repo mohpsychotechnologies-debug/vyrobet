@@ -5316,7 +5316,7 @@ function App() {
         
         <p className="eyebrow eyebrow--small">M-PESA DEPOSIT</p>
         <h2 id="deposit-modal-title">Deposit</h2>
-        <p className="wallet-modal__intro">{account.signedIn ? 'Choose online STK Push or deposit offline through M-Pesa Paybill.' : 'Log in or create an account to make a deposit.'}</p>
+        <p className="wallet-modal__intro">{account.signedIn ? 'Enter the amount to deposit via M-Pesa STK Push.' : 'Log in or create an account to make a deposit.'}</p>
         {!account.signedIn ? <div className="wallet-modal__actions">
           <button className="button button--primary" type="button" onClick={() => { setWalletModal(''); setAuthModal('signin'); }}>Log in</button>
           <button className="button button--outline" type="button" onClick={() => { setWalletModal(''); setAuthModal('join'); }}>Join now</button>
@@ -5340,7 +5340,6 @@ function App() {
           <div><strong>Deposit not reflected?</strong><span>Report an M-Pesa receipt for manual review.</span></div>
           <button className="button button--outline" type="button" onClick={() => setWalletModal('deposit-reconciliation')}>Report deposit</button>
         </div>
-        <div className="paybill-instructions"><strong>Offline M-Pesa deposit</strong><p>Go to M-Pesa → Lipa na M-Pesa → Paybill.</p><dl><div><dt>Paybill number</dt><dd>4123159</dd></div><div><dt>Account number</dt><dd>{normalizePhone(account.phone) || 'Registered phone'}</dd></div></dl><p>Enter the deposit amount and confirm. Your registered phone number is the account number.</p></div>
         </>}
       </div>
     </Dialog>
