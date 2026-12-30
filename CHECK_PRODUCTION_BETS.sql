@@ -7,7 +7,6 @@ SELECT
   category,
   status,
   stake,
-  odds,
   created_at,
   settled_at,
   result,
