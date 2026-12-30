@@ -26,15 +26,18 @@ create index if not exists match_results_sport_id_idx     on public.match_result
 -- Anyone can read results (public scoreboard)
 alter table public.match_results enable row level security;
 
+drop policy if exists "Results are publicly readable" on public.match_results;
 create policy "Results are publicly readable"
   on public.match_results for select
   using (true);
 
 -- Only the service role (server) can insert / update
+drop policy if exists "Service role can upsert results" on public.match_results;
 create policy "Service role can upsert results"
   on public.match_results for insert
   with check (true);
 
+drop policy if exists "Service role can update results" on public.match_results;
 create policy "Service role can update results"
   on public.match_results for update
   using (true);

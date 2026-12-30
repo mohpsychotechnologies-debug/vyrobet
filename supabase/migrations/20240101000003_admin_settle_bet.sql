@@ -1,4 +1,8 @@
 -- Admin function to manually settle bets
+-- The production project may already contain this function with a different
+-- return type. PostgreSQL cannot change a function's return type in place.
+DROP FUNCTION IF EXISTS admin_settle_bet(BIGINT, TEXT);
+
 CREATE OR REPLACE FUNCTION admin_settle_bet(
   p_bet_id BIGINT,
   p_status TEXT

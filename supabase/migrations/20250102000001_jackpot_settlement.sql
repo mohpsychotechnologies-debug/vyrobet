@@ -155,10 +155,10 @@ END;
 $$;
 
 -- Grant permissions
-GRANT EXECUTE ON FUNCTION settle_jackpot_round TO service_role;
-GRANT EXECUTE ON FUNCTION settle_jackpot_round TO authenticated; -- For admin manual settlement
+GRANT EXECUTE ON FUNCTION settle_jackpot_round(TEXT, TEXT, NUMERIC) TO service_role;
+GRANT EXECUTE ON FUNCTION settle_jackpot_round(TEXT, TEXT, NUMERIC) TO authenticated; -- For admin manual settlement
 
-COMMENT ON FUNCTION settle_jackpot_round IS 'Settle a jackpot round and distribute prizes based on tiered correct predictions. Daily: 10-13/13, Weekly: 15-17/17';
+COMMENT ON FUNCTION settle_jackpot_round(TEXT, TEXT, NUMERIC) IS 'Settle a jackpot round and distribute prizes based on tiered correct predictions. Daily: 10-13/13, Weekly: 15-17/17';
 
 -- Helper function to calculate correct predictions for a jackpot bet
 -- This assumes bet_legs contains the predictions and results
@@ -248,4 +248,3 @@ GRANT EXECUTE ON FUNCTION update_jackpot_predictions TO service_role;
 GRANT EXECUTE ON FUNCTION update_jackpot_predictions TO authenticated;
 
 COMMENT ON FUNCTION update_jackpot_predictions IS 'Update all pending jackpot bets with their correct prediction counts. Run before settlement.';
-

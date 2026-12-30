@@ -16,10 +16,11 @@ const LEAGUES = [
   ['champions', 'UCL', 'Champions League'],
 ];
 const NAV_ITEMS = [
+  ['settlements', '✓', 'Settlements'],
   ['overview', '⌂', 'Overview'], ['sports', '◉', 'Sports feed'], ['users', '♙', 'Users'],
   ['deposits', '↓', 'Deposits'], ['withdrawals', '↑', 'Withdrawals'], ['bets', '▤', 'Bets placed'],
   ['referrals', '♧', 'Referrals'], ['vyro-league', '◆', 'Vyro League'], ['jackpots', '★', 'Jackpots'], ['casino', '♠', 'Casino'],
-  ['promotions', '◇', 'Promotions'], ['settings', '⚙', 'Settings'],
+  ['promotions', '◇', 'Promotions'], ['settings', '⚙', 'Settings'], ['branding', '◈', 'Sports branding'],
 ];
 const BET_CATEGORIES = ['All', 'Sportsbook', 'Virtuals', 'SRL', 'Jackpots'];
 let legacyCasinoCredentialsFound = false;
@@ -32,6 +33,7 @@ const initialState = {
     { published: true, title: 'Casino launch zone', description: 'Preview the space reserved for games from a future casino provider API.', button: 'Explore more' },
   ],
   settings: { demo: true, liveRefresh: true, persistence: true },
+  branding: { leagues: [], teams: [] },
   vyroLeague: {
     name: 'Vyro League', source: 'Admin custom feed', status: 'Draft',
     matchMode: '50-second-virtual', rotationMode: 'auto', gamesByLeague: {},
@@ -46,6 +48,7 @@ function normalizeState(saved = {}) {
     ...initialState,
     ...safeSaved,
     visibleSports: Array.isArray(safeSaved.visibleSports) ? safeSaved.visibleSports : initialState.visibleSports,
+    branding: { leagues: Array.isArray(safeSaved.branding?.leagues) ? safeSaved.branding.leagues : [], teams: Array.isArray(safeSaved.branding?.teams) ? safeSaved.branding.teams : [] },
     daily: { ...initialState.daily, ...(safeSaved.daily || {}), games: Array.isArray(safeSaved.daily?.games) ? safeSaved.daily.games : [] },
     weekly: { ...initialState.weekly, ...(safeSaved.weekly || {}), games: Array.isArray(safeSaved.weekly?.games) ? safeSaved.weekly.games : [] },
     vyroLeague: {
@@ -101,6 +104,21 @@ function getBetLegs(bet) {
     fixture: markets[index] || '',
     selection: selections[index] || '',
   }));
+}
+
+function adminResultId(item) {
+  return String(item.matchId || item.match_id || item.parent_match_id || item.game_id || item.id || '').trim();
+}
+
+function adminResultScore(item) {
+  if (item.score) return String(item.score);
+  const home = item.homeScore ?? item.home_score ?? item.home_team_score ?? item.home;
+  const away = item.awayScore ?? item.away_score ?? item.away_team_score ?? item.away;
+  return home != null && away != null && home !== '' && away !== '' ? `${home}:${away}` : 'Score unavailable';
+}
+
+function adminResultStatus(item) {
+  return item.statusLabel || item.status_label || item.status_desc || item.status || 'Unknown';
 }
 
 function pageOf(items, requested, pageSize = PAGE_SIZE) {
@@ -714,7 +732,7 @@ export default function AdminApp() {
   const [referralDataError, setReferralDataError] = useState('');
   const [referralFilter, setReferralFilter] = useState('all');
   const [userSearch, setUserSearch] = useState('');
-  const [pages, setPages] = useState({ users: 1, deposits: 1, depositReports: 1, withdrawals: 1, bets: 1, referrals: 1, referralAwards: 1 });
+  const [pages, setPages] = useState({ users: 1, deposits: 1, depositReports: 1, withdrawals: 1, bets: 1, referrals: 1, referralAwards: 1, brandingLeagues: 1, brandingTeams: 1 });
   const [betCategory, setBetCategory] = useState('All');
   const [jackpotTab, setJackpotTab] = useState('daily');
   const [provider, setProvider] = useState({ status: 'Checking…', sports: '—', fixtures: '—', lastCheck: '—', count: '—' });
@@ -734,6 +752,10 @@ export default function AdminApp() {
   const [casinoIntegrationStatus, setCasinoIntegrationStatus] = useState(null);
   const [casinoStatusLoading, setCasinoStatusLoading] = useState(false);
   const [casinoStatusError, setCasinoStatusError] = useState('');
+  const [resultLookupId, setResultLookupId] = useState('');
+  const [resultLookup, setResultLookup] = useState(null);
+  const [resultLookupStatus, setResultLookupStatus] = useState('');
+  const [resultLookupBusy, setResultLookupBusy] = useState(false);
   const [legacyCasinoSettingsFound] = useState(legacyCasinoCredentialsFound);
   const authDialog = useRef(null);
   const authAttempt = useRef(null);
@@ -747,6 +769,36 @@ export default function AdminApp() {
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(''), 2600);
   }, []);
+
+  const lookupResultByGameId = useCallback(async () => {
+    const queryId = resultLookupId.trim();
+    if (!queryId) { setResultLookupStatus('Enter a game ID first.'); setResultLookup(null); return; }
+    setResultLookupBusy(true);
+    setResultLookupStatus('Searching live feed and stored full-time results…');
+    setResultLookup(null);
+    try {
+      const [liveResponse, storedResponse] = await Promise.all([
+        fetch('/api/live', { headers: { Accept: 'application/json' } }),
+        fetch('/api/results/list?limit=1000', { headers: { Accept: 'application/json' } }),
+      ]);
+      const livePayload = liveResponse.ok ? await liveResponse.json() : {};
+      const storedPayload = storedResponse.ok ? await storedResponse.json() : {};
+      const liveMatches = Array.isArray(livePayload.data?.matches) ? livePayload.data.matches : [];
+      const storedResults = Array.isArray(storedPayload.results) ? storedPayload.results : [];
+      const exact = (item) => adminResultId(item) === queryId;
+      const live = liveMatches.find(exact);
+      const stored = storedResults.find(exact);
+      const match = live || stored;
+      if (!match) {
+        setResultLookupStatus(`No live or stored result matched game ID ${queryId}.`);
+        return;
+      }
+      setResultLookup({ source: live ? 'Live feed' : 'Stored full-time results', match });
+      setResultLookupStatus('Match found.');
+    } catch (error) {
+      setResultLookupStatus(error.message || 'Unable to search results.');
+    } finally { setResultLookupBusy(false); }
+  }, [resultLookupId]);
 
   const persist = useCallback((nextState = stateRef.current) => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState)); }
@@ -807,7 +859,7 @@ export default function AdminApp() {
     const version = editVersion.current;
     try {
       const [settingsResult, gamesResult] = await Promise.all([
-        supabase.from('admin_settings').select('*').in('key', ['jackpots', 'vyro_league']),
+        supabase.from('admin_settings').select('*').in('key', ['jackpots', 'vyro_league', 'sports_branding']),
         supabase.from('vyro_league_games').select('*').order('position'),
       ]);
       const error = settingsResult.error || gamesResult.error;
@@ -816,6 +868,7 @@ export default function AdminApp() {
       const saved = settingsResult.data || [];
       const jackpots = saved.find((item) => item.key === 'jackpots')?.value;
       const league = saved.find((item) => item.key === 'vyro_league')?.value;
+      const branding = saved.find((item) => item.key === 'sports_branding')?.value;
       setState((current) => {
         const next = normalizeState(current);
         if (jackpots) {
@@ -823,6 +876,7 @@ export default function AdminApp() {
           next.weekly = { ...next.weekly, ...(jackpots.weekly || {}) };
         }
         if (league) next.vyroLeague = { ...next.vyroLeague, ...league, matchMode: '50-second-virtual', gamesByLeague: {} };
+        if (branding) next.branding = { leagues: Array.isArray(branding.leagues) ? branding.leagues : [], teams: Array.isArray(branding.teams) ? branding.teams : [] };
         (gamesResult.data || []).forEach((row) => {
           next.vyroLeague.gamesByLeague[row.league_key] ||= [];
           next.vyroLeague.gamesByLeague[row.league_key].push({
@@ -980,6 +1034,7 @@ export default function AdminApp() {
 
       const settingsRows = [
         { key: 'jackpots', value: { daily: nextState.daily, weekly: nextState.weekly }, updated_by: adminUser.id },
+        { key: 'sports_branding', value: nextState.branding || { leagues: [], teams: [] }, updated_by: adminUser.id },
         { key: 'vyro_league', value: {
           name: nextState.vyroLeague.name, source: nextState.vyroLeague.source,
           status: nextState.vyroLeague.status, matchMode: nextState.vyroLeague.matchMode,
@@ -1032,6 +1087,26 @@ export default function AdminApp() {
   const setLeagueField = (key, value) => {
     editVersion.current += 1;
     setState((current) => ({ ...current, vyroLeague: { ...current.vyroLeague, [key]: value } }));
+  };
+
+  const setBrandingItem = (kind, index, key, value) => {
+    editVersion.current += 1;
+    setState((current) => ({
+      ...current,
+      branding: {
+        ...current.branding,
+        [kind]: (current.branding?.[kind] || []).map((item, itemIndex) => itemIndex === index ? { ...item, [key]: value } : item),
+      },
+    }));
+  };
+  const addBrandingItem = (kind) => {
+    editVersion.current += 1;
+    const blank = kind === 'teams' ? { provider_id: '', name: '', logo_url: '' } : { provider_id: '', name: '', logo_url: '' };
+    setState((current) => ({ ...current, branding: { ...current.branding, [kind]: [...(current.branding?.[kind] || []), blank] } }));
+  };
+  const removeBrandingItem = (kind, index) => {
+    editVersion.current += 1;
+    setState((current) => ({ ...current, branding: { ...current.branding, [kind]: (current.branding?.[kind] || []).filter((_, itemIndex) => itemIndex !== index) } }));
   };
 
   const setGame = (type, index, game) => {
@@ -1198,6 +1273,25 @@ export default function AdminApp() {
     }
   };
 
+  const settleBetLeg = async (betId, legIndex, status) => {
+    if (!supabase || !adminReady || !adminUser) return;
+    if (!['Pending', 'Won', 'Lost'].includes(status)) return;
+    if (!window.confirm(`Mark selection ${legIndex + 1} as ${status}?`)) return;
+    try {
+      const { error } = await supabase.rpc('admin_settle_bet_leg', {
+        p_bet_id: betId,
+        p_leg_index: legIndex,
+        p_status: status,
+      });
+      if (error) throw error;
+      notify(`Selection ${legIndex + 1} updated to ${status}.`);
+      await loadRecords();
+    } catch (error) {
+      console.error('Unable to settle bet leg:', error);
+      notify(error.message || 'Unable to update the bet selection.');
+    }
+  };
+
   const manageUserAccount = async (profile, action) => {
     if (!supabase || !adminReady || !adminUser) return;
     if (action === 'delete' && Number(profile.balance) > 0) {
@@ -1255,7 +1349,7 @@ export default function AdminApp() {
   const changeSection = (nextSection) => {
     setSection(nextSection);
     setSidebarOpen(false);
-    if (['users', 'deposits', 'withdrawals', 'bets'].includes(nextSection)) loadRecords();
+    if (['users', 'deposits', 'withdrawals', 'bets', 'settlements'].includes(nextSection)) loadRecords();
     if (nextSection === 'referrals') loadReferralData();
   };
 
@@ -1309,6 +1403,8 @@ export default function AdminApp() {
     || (referralFilter === 'ineligible' ? Boolean(referral.eligibility_reason) : referral.status === referralFilter));
   const referralPage = pageOf(matchingReferralRecords, pages.referrals);
   const referralAwardPage = pageOf(referralAwards, pages.referralAwards);
+  const brandingLeaguePage = pageOf(state.branding?.leagues || [], pages.brandingLeagues);
+  const brandingTeamPage = pageOf(state.branding?.teams || [], pages.brandingTeams);
   const profileMap = useMemo(() => new Map(records.profiles.map((profile) => [profile.user_id, profile])), [records.profiles]);
   const userManagementSchemaReady = records.profiles.every((profile) => typeof profile.is_active === 'boolean');
   const totalAmount = (items) => items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
@@ -1373,6 +1469,10 @@ export default function AdminApp() {
   const betRows = betsPage.items.map((bet) => {
     const profile = profileMap.get(bet.user_id);
     const legs = getBetLegs(bet);
+    const wonLegs = legs.filter((leg) => leg.status === 'Won').length;
+    const lostLegs = legs.filter((leg) => leg.status === 'Lost').length;
+    const resolvedLegs = wonLegs + lostLegs;
+    const legProgress = legs.length > 1 ? `${wonLegs}/${legs.length} won${lostLegs ? ` · ${lostLegs} lost` : ''}` : '';
     const firstLeg = legs[0] || {};
     const firstFixture = firstLeg.home_team && firstLeg.away_team
       ? `${firstLeg.home_team} vs ${firstLeg.away_team}`
@@ -1387,15 +1487,16 @@ export default function AdminApp() {
             const fixture = leg.home_team && leg.away_team ? `${leg.home_team} vs ${leg.away_team}` : leg.fixture || leg.match || `Selection ${index + 1}`;
             const selection = leg.selection || leg.outcome_name || 'Selection unavailable';
             const odds = Number(leg.odds);
-            return <article className="admin-bet-leg" key={`${bet.id}:${index}`}>
+            const legStatus = ['Pending', 'Won', 'Lost'].includes(leg.status) ? leg.status : 'Pending';
+            return <article className={`admin-bet-leg admin-bet-leg--${legStatus.toLowerCase()}`} key={`${bet.id}:${index}`}>
               <span className="admin-bet-leg__number">{index + 1}</span>
-              <div className="admin-bet-leg__fixture"><strong>{fixture}</strong><span>{leg.market || 'Market'}{leg.market_specifiers ? ` · ${leg.market_specifiers}` : ''}</span></div>
-              <strong className="admin-bet-leg__selection">{selection}{Number.isFinite(odds) && odds > 0 ? ` @ ${odds.toFixed(2)}` : ''}</strong>
+              <div className="admin-bet-leg__fixture"><strong>{fixture}</strong><span>{leg.market || 'Market'}{leg.market_specifiers ? ` · ${leg.market_specifiers}` : ''}</span><small className="admin-bet-leg__diagnostic">Match ID: {leg.match_id || leg.matchId || leg.parent_match_id || leg.game_id || 'missing'} · Sport: {leg.sport_id || leg.sportId || 'missing'}</small></div>
+              <div className="admin-bet-leg__outcome"><strong className="admin-bet-leg__selection">{selection}{Number.isFinite(odds) && odds > 0 ? ` @ ${odds.toFixed(2)}` : ''}</strong><select value={legStatus} disabled={bet.status !== 'Pending'} aria-label={`Selection ${index + 1} status`} onChange={(event) => settleBetLeg(bet.id, index, event.target.value)}><option value="Pending">Pending</option><option value="Won">Won</option><option value="Lost">Lost</option></select></div>
             </article>;
           })}
         </div></details>
-      </td><td className="admin-bet-selection"><span className="admin-bet-summary" title={String(bet.selection || '')}>{firstSelection}{remaining > 0 ? ` + ${remaining} more` : ''}</span></td>
-      <td>{formatMoney(bet.stake)}{Number(bet.bonus_stake) > 0 && <small className="admin-bet-bonus">Bonus-funded {formatMoney(bet.bonus_stake)}</small>}</td><td><span className="admin-table__status">{bet.status || '—'}</span></td><td className="admin-table__actions">{bet.status === 'Pending' && <><button className="admin-button admin-button--small admin-button--success" type="button" onClick={() => settleBet(bet.id, 'Won')}>Mark Won</button><button className="admin-button admin-button--small admin-button--danger" type="button" onClick={() => settleBet(bet.id, 'Lost')}>Mark Lost</button></>}</td></tr>;
+      </td><td className="admin-bet-selection"><span className="admin-bet-summary" title={String(bet.selection || '')}>{firstSelection}{remaining > 0 ? ` + ${remaining} more` : ''}</span>{legProgress && <small className={`admin-bet-progress${resolvedLegs === legs.length ? ' is-complete' : ''}`}>{legProgress}</small>}</td>
+      <td>{formatMoney(bet.stake)}{Number(bet.bonus_stake) > 0 && <small className="admin-bet-bonus">Bonus-funded {formatMoney(bet.bonus_stake)}</small>}</td><td><span className="admin-table__status">{bet.status || '—'}</span></td><td className="admin-table__actions">{bet.status === 'Pending' && legs.length === 1 && <><button className="admin-button admin-button--small admin-button--success" type="button" onClick={() => settleBet(bet.id, 'Won')}>Mark Won</button><button className="admin-button admin-button--small admin-button--danger" type="button" onClick={() => settleBet(bet.id, 'Lost')}>Mark Lost</button></>}{bet.status === 'Pending' && legs.length > 1 && <small className="admin-settlement-hint">Settle each pick above</small>}</td></tr>;
   });
   const referralRows = referralPage.items.map((referral) => {
     const referrer = profileMap.get(referral.referrer_id);
@@ -1565,8 +1666,39 @@ export default function AdminApp() {
         <div className="admin-card"><CardHeading eyebrow="PLACED BETS" title={betCategory === 'All' ? 'All bets' : `${betCategory} bets`} /><DataTable tableClassName="admin-table--bets" headers={['Bet ID', 'Date', 'User', 'Category', 'Market', 'Selection', 'Stake', 'Status', 'Actions']} empty={recordsLoading ? 'Loading bets…' : `No ${betCategory === 'All' ? '' : `${betCategory} `}bets placed.`}>{betRows}</DataTable><Pagination page={betsPage} label="Bet pages" onChange={(bets) => setPages((p) => ({ ...p, bets }))} /></div>
       </section>}
 
+      {section === 'settlements' && <section className="admin-section">
+        {(() => {
+          const pending = records.bets.filter((bet) => bet.status === 'Pending');
+          const won = records.bets.filter((bet) => bet.status === 'Won');
+          const lost = records.bets.filter((bet) => bet.status === 'Lost');
+          const recent = [...records.bets].sort((a, b) => new Date(b.settled_at || b.created_at || 0) - new Date(a.settled_at || a.created_at || 0)).slice(0, 20);
+          return <><SectionHeading eyebrow="SETTLEMENT OPERATIONS" title="Settlement dashboard" detail="Monitor open bets and recently settled outcomes. Refresh before investigating a delayed result."><button className="admin-button admin-button--primary" type="button" disabled={recordsLoading} onClick={loadRecords}>Refresh settlements</button></SectionHeading>
+            <div className="admin-metrics"><Metric icon="…" label="Pending" value={pending.length} detail="Awaiting settlement" /><Metric icon="✓" label="Won" value={won.length} detail="Settled winners" /><Metric icon="×" label="Lost" value={lost.length} detail="Settled losers" /><Metric icon="!" label="Needs review" value={pending.filter((bet) => new Date(bet.created_at || 0) < new Date(Date.now() - 24 * 60 * 60 * 1000)).length} detail="Pending over 24 hours" /></div>
+            <div className="admin-card"><CardHeading eyebrow="RECENT SETTLEMENTS" title="Latest bet statuses" /><DataTable headers={['Bet ID', 'Created', 'Category', 'Stake', 'Status', 'Settled']} empty={recordsLoading ? 'Loading settlement data…' : 'No bets found.'}>{recent.map((bet) => <tr key={bet.id}><td>#{bet.id}</td><td>{formatDate(bet.created_at)}</td><td>{bet.category || 'Sportsbook'}</td><td>{formatMoney(bet.stake)}</td><td><span className={`admin-pill admin-pill--${String(bet.status || '').toLowerCase()}`}>{bet.status || 'Unknown'}</span></td><td>{formatDate(bet.settled_at)}</td></tr>)}</DataTable></div>
+          </>;
+        })()}
+      </section>}
+
       {section === 'sports' && <section className="admin-section">
         <SectionHeading eyebrow="FIXTURE DATA" title="Sports feed" detail="Monitor the Odibets feed and choose which sports appear in the public sports list."><button className="admin-button admin-button--primary" type="button" onClick={refreshSportsFeed}>Refresh feed</button></SectionHeading>
+        <article className="admin-card admin-result-lookup">
+          <CardHeading eyebrow="RESULT DIAGNOSTICS" title="Search by game ID" />
+          <p className="admin-card__intro">Check the live provider feed and the stored full-time result archive for one exact match ID.</p>
+          <form className="admin-result-lookup__form" onSubmit={(event) => { event.preventDefault(); lookupResultByGameId(); }}>
+            <input className="admin-search" type="search" inputMode="numeric" placeholder="Enter game ID" aria-label="Game ID" value={resultLookupId} onChange={(event) => setResultLookupId(event.target.value)} />
+            <button className="admin-button admin-button--primary" type="submit" disabled={resultLookupBusy}>{resultLookupBusy ? 'Searching…' : 'Search result'}</button>
+          </form>
+          <p className="admin-result-lookup__status" role="status" aria-live="polite">{resultLookupStatus}</p>
+          {resultLookup && <div className="admin-result-lookup__result">
+            <div><span>Source</span><strong>{resultLookup.source}</strong></div>
+            <div><span>Fixture</span><strong>{resultLookup.match.fixtureName || `${resultLookup.match.home_team || resultLookup.match.homeTeam || 'Home'} vs ${resultLookup.match.away_team || resultLookup.match.awayTeam || 'Away'}`}</strong></div>
+            <div><span>Score</span><strong>{adminResultScore(resultLookup.match)}</strong></div>
+            <div><span>Status</span><strong>{adminResultStatus(resultLookup.match)}</strong></div>
+            <div><span>Game ID</span><strong>{adminResultId(resultLookup.match)}</strong></div>
+            <div><span>Sport ID</span><strong>{resultLookup.match.sport_id || resultLookup.match.sportId || '—'}</strong></div>
+            <div><span>Start time</span><strong>{formatDate(resultLookup.match.start_time || resultLookup.match.startTime)}</strong></div>
+          </div>}
+        </article>
         <div className="admin-grid admin-grid--two">
           <article className="admin-card"><CardHeading eyebrow="PROVIDER" title="Odibets API"><span className={`admin-pill${provider.status === 'Unavailable' ? ' admin-pill--muted' : ''}`}>{provider.status}</span></CardHeading>
             <dl className="admin-detail-list"><div><dt>Endpoint</dt><dd>/api/catalog</dd></div><div><dt>Sports available</dt><dd>{provider.sports}</dd></div><div><dt>Upcoming fixtures</dt><dd>{provider.fixtures}</dd></div><div><dt>Last check</dt><dd>{provider.lastCheck}</dd></div></dl>
@@ -1574,6 +1706,36 @@ export default function AdminApp() {
           <article className="admin-card"><CardHeading eyebrow="PUBLIC MENU" title="Visible sports" /><div className="admin-check-grid">
             {DEFAULT_SPORTS.map(([key, title]) => <label key={key}><input type="checkbox" checked={state.visibleSports.includes(key)} onChange={(event) => setState((current) => ({ ...current, visibleSports: event.target.checked ? [...current.visibleSports, key] : current.visibleSports.filter((sport) => sport !== key) }))} /><span>{title}</span></label>)}
           </div></article>
+        </div>
+      </section>}
+
+      {section === 'branding' && <section className="admin-section">
+        <SectionHeading eyebrow="SPORTS CATALOGUE" title="League and team branding" detail="Save provider IDs, display names, and logo URLs used on public fixture cards. Use the exact IDs returned by the sports feed."><button className="admin-button admin-button--primary" type="button" disabled={saveBusy} onClick={() => saveSection('Sports branding saved.')}>Save branding</button></SectionHeading>
+        <div className="admin-grid admin-grid--two">
+          <article className="admin-card">
+            <CardHeading eyebrow="TOP LEAGUES" title="League logos"><button className="admin-button admin-button--quiet" type="button" onClick={() => addBrandingItem('leagues')}>+ Add league</button></CardHeading>
+            <p className="admin-card__intro">The league ID should match the provider competition/league ID.</p>
+            {brandingLeaguePage.items.map((item, index) => { const absoluteIndex = (brandingLeaguePage.currentPage - 1) * PAGE_SIZE + index; return <div className="admin-branding-row" key={`league-${absoluteIndex}`}>
+              <input aria-label={`League ${absoluteIndex + 1} provider ID`} placeholder="Provider league ID" value={item.provider_id || ''} onChange={(event) => setBrandingItem('leagues', absoluteIndex, 'provider_id', event.target.value)} />
+              <input aria-label={`League ${absoluteIndex + 1} name`} placeholder="League name" value={item.name || ''} onChange={(event) => setBrandingItem('leagues', absoluteIndex, 'name', event.target.value)} />
+              <input aria-label={`League ${absoluteIndex + 1} logo URL`} type="url" placeholder="https://…/league-logo.png" value={item.logo_url || ''} onChange={(event) => setBrandingItem('leagues', absoluteIndex, 'logo_url', event.target.value)} />
+              <button type="button" className="admin-button admin-button--danger admin-button--small" onClick={() => removeBrandingItem('leagues', absoluteIndex)}>Remove</button>
+            </div>; })}
+            {!state.branding?.leagues?.length && <p className="admin-card__intro">No league branding saved yet.</p>}
+            <Pagination page={brandingLeaguePage} onChange={(value) => setPages((current) => ({ ...current, brandingLeagues: value }))} label="League branding pages" />
+          </article>
+          <article className="admin-card">
+            <CardHeading eyebrow="TEAM BADGES" title="Team logos"><button className="admin-button admin-button--quiet" type="button" onClick={() => addBrandingItem('teams')}>+ Add team</button></CardHeading>
+            <p className="admin-card__intro">Use the exact team ID where available. Name matching is used as a fallback.</p>
+            {brandingTeamPage.items.map((item, index) => { const absoluteIndex = (brandingTeamPage.currentPage - 1) * PAGE_SIZE + index; return <div className="admin-branding-row" key={`team-${absoluteIndex}`}>
+              <input aria-label={`Team ${absoluteIndex + 1} provider ID`} placeholder="Provider team ID" value={item.provider_id || ''} onChange={(event) => setBrandingItem('teams', absoluteIndex, 'provider_id', event.target.value)} />
+              <input aria-label={`Team ${absoluteIndex + 1} name`} placeholder="Team name" value={item.name || ''} onChange={(event) => setBrandingItem('teams', absoluteIndex, 'name', event.target.value)} />
+              <input aria-label={`Team ${absoluteIndex + 1} logo URL`} type="url" placeholder="https://…/team-logo.png" value={item.logo_url || ''} onChange={(event) => setBrandingItem('teams', absoluteIndex, 'logo_url', event.target.value)} />
+              <button type="button" className="admin-button admin-button--danger admin-button--small" onClick={() => removeBrandingItem('teams', absoluteIndex)}>Remove</button>
+            </div>; })}
+            {!state.branding?.teams?.length && <p className="admin-card__intro">No team branding saved yet.</p>}
+            <Pagination page={brandingTeamPage} onChange={(value) => setPages((current) => ({ ...current, brandingTeams: value }))} label="Team branding pages" />
+          </article>
         </div>
       </section>}
 

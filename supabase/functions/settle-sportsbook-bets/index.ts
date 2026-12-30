@@ -137,7 +137,9 @@ function parseFinalResults(payload: ProviderPayload): ProviderResult[] {
       if (!Array.isArray(competition?.e)) continue;
       for (const event of competition.e) {
         const period = String(event?.resultPeriod || '').trim();
-        if (!/^(?:nt|ended)$/i.test(period) || !event?.i) continue;
+        // Provider uses several labels for a completed event depending on the
+        // sport/league. Treat all final variants as settlement-ready results.
+        if (!/^(?:nt|ended|ft|finished|aet|ap)$/i.test(period) || !event?.i) continue;
         const score = /^(\d+)\s*[:\-]\s*(\d+)$/.exec(String(event.s || '').trim());
         if (!score) continue;
         

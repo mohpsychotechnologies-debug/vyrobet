@@ -175,5 +175,4 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION settle_jackpot_round IS 'Settle a jackpot round using promo_settings configuration. Distributes prizes based on tiered correct predictions.';
-
+COMMENT ON FUNCTION settle_jackpot_round(TEXT, TEXT) IS 'Settle a jackpot round using promo_settings configuration. Distributes prizes based on tiered correct predictions.';

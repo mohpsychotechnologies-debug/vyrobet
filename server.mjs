@@ -1164,8 +1164,16 @@ async function getAllLiveMatches() {
 }
 
 async function handleLive(requestUrl, response) {
-  const sportId = requestUrl.searchParams.get('sport_id');
-  if (sportId && !sportsCatalog.some((sport) => sport.id === sportId)) {
+  const requestedSportId = requestUrl.searchParams.get('sport_id');
+  // Bet legs store the provider's numeric sport ID (for example, 1 for
+  // soccer), while the public live endpoint normally receives catalog IDs
+  // (for example, "soccer"). Accept both forms for bet-history lookups.
+  const sportId = requestedSportId
+    ? (sportsCatalog.some((sport) => sport.id === requestedSportId)
+      ? requestedSportId
+      : Object.entries(liveSportIds).find(([, providerId]) => providerId === requestedSportId)?.[0] || '')
+    : '';
+  if (requestedSportId && !sportId) {
     sendJson(response, 400, { error: 'Choose a supported sport.' });
     return;
   }
@@ -1282,6 +1290,66 @@ async function handleResults(requestUrl, response) {
   } catch (error) {
     console.error('Results proxy error:', error);
     sendJson(response, 502, { error: 'Results provider unavailable. Try again shortly.' });
+  }
+}
+
+const CASHOUT_MARGIN = Math.min(Math.max(Number(process.env.CASHOUT_MARGIN || 0.08), 0), 0.5);
+
+function findLiveOutcomeOdd(match, leg) {
+  const markets = Array.isArray(match?.markets) ? match.markets : [];
+  const market = markets.find((item) => String(item.sub_type_id || '') === String(leg.market_subtype_id || ''))
+    || markets.find((item) => (item.outcomes || []).some((outcome) => String(outcome.outcome_id || '') === String(leg.outcome_id || '')));
+  const outcome = market?.outcomes?.find((item) => String(item.outcome_id || '') === String(leg.outcome_id || '')
+    || String(item.outcome_key || '') === String(leg.outcome_key || ''));
+  const odd = Number(outcome?.odd_value);
+  return Number.isFinite(odd) && odd > 1 ? odd : 0;
+}
+
+async function quoteCashout(userId, betId) {
+  const betResponse = await fetch(`${supabaseUrl}/rest/v1/bets?select=*&id=eq.${encodeURIComponent(betId)}&user_id=eq.${encodeURIComponent(userId)}&limit=1`, {
+    headers: { apikey: supabaseServiceRoleKey, Authorization: `Bearer ${supabaseServiceRoleKey}`, Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  });
+  const bets = await betResponse.json();
+  if (!betResponse.ok || !bets[0]) throw new Error('Bet not found.');
+  const bet = bets[0];
+  if (bet.status !== 'Pending') throw new Error('This bet is no longer eligible for cash-out.');
+  if (!['Sportsbook', 'SRL'].includes(bet.category || 'Sportsbook')) throw new Error('Cash-out is only available for sportsbook bets.');
+  const legs = Array.isArray(bet.bet_legs) ? bet.bet_legs : [];
+  if (!legs.length) throw new Error('This bet has no cash-out leg details.');
+  const live = await getAllLiveMatches();
+  const currentOdds = [];
+  for (const leg of legs) {
+    const matchId = String(leg.match_id || leg.matchId || leg.parent_match_id || leg.game_id || '');
+    const match = live.matches.find((item) => String(item.parent_match_id || item.game_id || '') === matchId);
+    if (!match) throw new Error('Cash-out is unavailable until all selections are live.');
+    const odd = findLiveOutcomeOdd(match, leg);
+    if (!odd) throw new Error('Cash-out odds are unavailable for one or more selections.');
+    currentOdds.push(odd);
+  }
+  const originalOdds = legs.reduce((total, leg) => total * (Number(leg.odds) || 1), 1);
+  const currentCombinedOdds = currentOdds.reduce((total, odd) => total * odd, 1);
+  const cashoutAmount = Math.max(0, Number(bet.stake) * originalOdds / currentCombinedOdds * (1 - CASHOUT_MARGIN));
+  return { bet, originalOdds, currentCombinedOdds, cashoutAmount: Math.round(cashoutAmount * 100) / 100, margin: CASHOUT_MARGIN };
+}
+
+async function handleCashout(request, response) {
+  if (request.method !== 'POST') { response.setHeader('Allow', 'POST'); sendJson(response, 405, { error: 'Method not allowed.' }); return; }
+  try {
+    const user = await verifySupabaseUser(request);
+    const body = await readJsonBody(request);
+    const betId = Number(body.betId);
+    if (!Number.isInteger(betId) || betId <= 0) { sendJson(response, 400, { error: 'Provide a valid bet ID.' }); return; }
+    const quote = await quoteCashout(user.id, betId);
+    if (body.preview === true) { sendJson(response, 200, { quote: { betId, cashoutAmount: quote.cashoutAmount, originalOdds: quote.originalOdds, currentOdds: quote.currentCombinedOdds, margin: quote.margin } }); return; }
+    const result = await supabaseRpc('cashout_bet', {
+      p_user_id: user.id, p_bet_id: betId, p_cashout_amount: quote.cashoutAmount,
+      p_original_odds: quote.originalOdds, p_current_odds: quote.currentCombinedOdds,
+    });
+    sendJson(response, 200, { result });
+  } catch (error) {
+    console.error('Cash-out request failed:', error);
+    sendJson(response, error.statusCode || 400, { error: error.message || 'Cash-out unavailable.' });
   }
 }
 
@@ -2084,6 +2152,10 @@ const server = createServer(async (request, response) => {
     }
     if (requestUrl.pathname === '/api/results/list') {
       await handleResultsList(requestUrl, response);
+      return;
+    }
+    if (requestUrl.pathname === '/api/cashout') {
+      await handleCashout(request, response);
       return;
     }
     if (requestUrl.pathname === '/api/settle') {

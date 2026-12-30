@@ -1,7 +1,10 @@
 function findLegResult(leg, results) {
+  const legMatchId = String(
+    leg?.match_id || leg?.matchId || leg?.parent_match_id || leg?.game_id || '',
+  ).trim();
+  if (!legMatchId) return undefined;
   return results.find((result) => (
-    result.matchId === String(leg.match_id)
-    && (!leg.sport_id || !result.sportId || result.sportId === String(leg.sport_id))
+    String(result.matchId || '').trim() === legMatchId
   ));
 }
 

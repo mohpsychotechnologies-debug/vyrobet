@@ -7,7 +7,6 @@ RETURNS void AS $$
 DECLARE
   response TEXT;
 BEGIN
-  -- Call the Edge Function via HTTP request
   SELECT content INTO response
   FROM http((
     'POST',
@@ -19,15 +18,14 @@ BEGIN
     'application/json',
     '{"action": "settle"}'
   )::http_request);
-  
+
   RAISE NOTICE 'Leaderboard settlement completed: %', response;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- Schedule the job to run every Monday at 00:30 UTC
 SELECT cron.schedule(
   'settle-weekly-leaderboard',
-  '30 0 * * 1',  -- Every Monday at 00:30 UTC
+  '30 0 * * 1',
   'SELECT settle_weekly_leaderboard();'
 );
 

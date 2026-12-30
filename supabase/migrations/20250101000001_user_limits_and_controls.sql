@@ -25,10 +25,12 @@ CREATE INDEX IF NOT EXISTS user_limits_end_date_idx ON public.user_limits(end_da
 ALTER TABLE public.user_limits ENABLE ROW LEVEL SECURITY;
 
 -- Users can view their own limits
+DROP POLICY IF EXISTS user_limits_select_own ON public.user_limits;
 CREATE POLICY user_limits_select_own ON public.user_limits
   FOR SELECT USING (auth.uid() = user_id);
 
 -- Users can insert their own limits
+DROP POLICY IF EXISTS user_limits_insert_own ON public.user_limits;
 CREATE POLICY user_limits_insert_own ON public.user_limits
   FOR INSERT WITH CHECK (auth.uid() = user_id);
 

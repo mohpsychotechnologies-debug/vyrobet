@@ -923,12 +923,41 @@ function GameMarketsDialog({ match, category, picks, onPick, onClose }) {
   </div>;
 }
 
-const EventCard = React.memo(function EventCard({ match, index, sport, picks, onPick, onOpenGame, virtual = false, virtualKey = '', virtualState = null, category, oddsChanges = {} }) {
+function normalizeBrandName(value) {
+  return String(value || '').toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/\b(fc|football club|cf|afc)\b/g, ' ')
+    .replace(/\b(hotspur|and hove albion)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const EventCard = React.memo(function EventCard({ match, index, sport, picks, onPick, onOpenGame, virtual = false, virtualKey = '', virtualState = null, category, oddsChanges = {}, branding = { leagues: [], teams: [] }, compactTeams = false }) {
   const matchId = String(match.parent_match_id || match.game_id || `match-${index}`);
   const isAll = sport.id === 'all';
   const sportName = isAll ? String(match.sport_name || 'Sport') : sport.name;
   const home = String(match.home_team || 'Home team');
   const away = String(match.away_team || 'Away team');
+  const teamBranding = Array.isArray(branding.teams) ? branding.teams : [];
+  const leagueBranding = Array.isArray(branding.leagues) ? branding.leagues : [];
+  const findBrand = (name, ids) => {
+    const normalizedName = normalizeBrandName(name);
+    return teamBranding.find((item) => (ids || []).some((id) => id && String(item.provider_id || '') === String(id)))
+      || teamBranding.find((item) => normalizeBrandName(item.name) === normalizedName)
+      || teamBranding.find((item) => {
+        const savedName = normalizeBrandName(item.name);
+        return savedName.length >= 5 && normalizedName.length >= 5 && (savedName.includes(normalizedName) || normalizedName.includes(savedName));
+      });
+  };
+  const homeBrand = findBrand(home, [match.home_team_id, match.home_id, match.homeTeamId]);
+  const awayBrand = findBrand(away, [match.away_team_id, match.away_id, match.awayTeamId]);
+  const leagueBrand = leagueBranding.find((item) => [match.competition_id, match.league_id, match.tournament_id].some((id) => id && String(item.provider_id || '') === String(id)))
+    || leagueBranding.find((item) => normalizeBrandName(item.name) === normalizeBrandName(match.competition_name))
+    || leagueBranding.find((item) => {
+      const savedName = normalizeBrandName(item.name);
+      const providerName = normalizeBrandName(match.competition_name);
+      return savedName.length >= 5 && providerName.length >= 5 && (savedName.includes(providerName) || providerName.includes(savedName));
+    });
   const status = virtualState?.status || matchStatus(match);
   const score = finalScore(match);
   const virtualOutcome = virtualState?.outcome;
@@ -938,7 +967,7 @@ const EventCard = React.memo(function EventCard({ match, index, sport, picks, on
   return <article className={`event-card${virtual ? ' virtual-match' : ''}${isVirtualLeague ? ' virtual-league-fixture' : ''}`} data-match-id={matchId} data-status={status} data-sport-name={sportName} data-sport-id={isAll ? String(match.sport_id || '') : sport.id} data-competition-id={String(match.competition_id || '')} data-category={cardCategory}>
     <div className="event-meta">
       {isAll && <span className="event-sport-label">{sportName}</span>}
-      {match.competition_name && <span className="event-competition-name">{match.competition_name}</span>}
+      {match.competition_name && <span className="event-competition-name">{leagueBrand?.logo_url && <img className="event-competition-logo" src={leagueBrand.logo_url} alt="" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}{leagueBrand?.name || match.competition_name}</span>}
       {virtualState ? virtualState.status === 'Upcoming'
         ? <><span className="event-time">Kickoff · {formatVirtualStartTime(virtualState.startedAt)}</span><span className="event-meta__muted">Starts in {Math.ceil(virtualState.remaining / 1000)}s</span></>
         : <><span className="live-label">{virtualState.status === 'Live' ? virtualState.phase.toUpperCase() : `FULL TIME · ${virtualOutcome}`}</span><span className="event-time">{virtualState.status === 'Live' ? `${virtualState.phase} · ${Math.ceil(virtualState.remaining / 1000)}s` : `Full time · ${virtualOutcome}`}</span></>
@@ -948,9 +977,9 @@ const EventCard = React.memo(function EventCard({ match, index, sport, picks, on
     </div>
     <div className="match">
       <div className="fixture-row">
-        <div className="team team--home"><span className="team-badge team-badge--red">{[...home][0]?.toUpperCase()}</span><span className="team-name">{home}</span></div>
+        <div className="team team--home"><span className="team-badge team-badge--red">{homeBrand?.logo_url ? <img src={homeBrand.logo_url} alt={`${homeBrand.name || home} logo`} onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : [...home][0]?.toUpperCase()}</span>{(!compactTeams || !homeBrand?.logo_url) && <span className="team-name">{homeBrand?.name || home}</span>}</div>
         <div className={`score${status === 'Upcoming' ? ' score--upcoming' : ''}`}>{virtualState ? `${virtualState.homeScore} – ${virtualState.awayScore}` : status === 'Live' && /^\d+:\d+$/.test(String(match.result || '')) ? String(match.result).replace(':', ' – ') : status === 'Finished' && score ? `${score[0]} – ${score[1]}` : status === 'Live' ? 'LIVE' : 'VS'}</div>
-        <div className="team team--away"><span className="team-badge team-badge--blue">{[...away][0]?.toUpperCase()}</span><span className="team-name">{away}</span></div>
+        <div className="team team--away"><span className="team-badge team-badge--blue">{awayBrand?.logo_url ? <img src={awayBrand.logo_url} alt={`${awayBrand.name || away} logo`} onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : [...away][0]?.toUpperCase()}</span>{(!compactTeams || !awayBrand?.logo_url) && <span className="team-name">{awayBrand?.name || away}</span>}</div>
       </div>
     </div>
     {virtualState?.goal && <div className="virtual-goal-alert" role="status"><strong>GOAL!</strong><span>{virtualState.goal.team}</span></div>}
@@ -958,7 +987,41 @@ const EventCard = React.memo(function EventCard({ match, index, sport, picks, on
   </article>
 });
 
-function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance, bonusBalance = 0, useRegistrationBonus = false, setUseRegistrationBonus, busy, onOpen, onShare, className = '', bettingOpen = true }) {
+function evaluateSlipPick(pick, scoreText) {
+  const match = /(\d+)\s*[:\-]\s*(\d+)/.exec(String(scoreText || ''));
+  if (!match) return null;
+  const home = Number(match[1]);
+  const away = Number(match[2]);
+  const total = home + away;
+  const market = String(pick.marketName || pick.market || pick.market_name || '').toLowerCase().trim();
+  const selection = String(pick.outcomeKey || pick.outcome_key || pick.pick || '').toLowerCase().replace(/\s*@\s*\d+(?:\.\d+)?/g, '').trim();
+  const result = home > away ? '1' : home < away ? '2' : 'x';
+  if (/double\s*chance/i.test(market)) {
+    const normalized = selection.replace(/\s+/g, '').replace(/or/gi, '');
+    if (/1x/i.test(normalized)) return result === '1' || result === 'x';
+    if (/12/i.test(normalized)) return result === '1' || result === '2';
+    if (/x2|2x/i.test(normalized)) return result === 'x' || result === '2';
+  }
+  if (/over.?under|total\s*goals|goals\s*over.?under/i.test(market)) {
+    const line = Number((pick.outcomeKey || pick.pick || '').match(/\d+(?:\.\d+)?/)?.[0]);
+    if (!Number.isFinite(line) || total === line) return null;
+    return /over/i.test(selection) ? total > line : total < line;
+  }
+  if (/both.*score|both.*teams|gg|ng/i.test(market)) {
+    const both = home > 0 && away > 0;
+    if (/gg|yes|both/i.test(selection)) return both;
+    if (/ng|no/i.test(selection)) return !both;
+  }
+  if (/1\s*x\s*2|match\s*(?:odds|winner|result)|winner|full.?time|3way|three\s*way/i.test(market)) {
+    if (selection === '1' || /^home/i.test(selection) || selection === String(pick.homeTeam || '').toLowerCase()) return result === '1';
+    if (selection === '2' || /^away/i.test(selection) || selection === String(pick.awayTeam || '').toLowerCase()) return result === '2';
+    if (selection === 'x' || /^draw/i.test(selection)) return result === 'x';
+  }
+  return null;
+}
+
+function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance, bonusBalance = 0, useRegistrationBonus = false, setUseRegistrationBonus, busy, onOpen, onShare, className = '', bettingOpen = true, liveMatches = [], sportsBookResults = [] }) {
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const sportsPicks = picks.filter((pick) => pick.category !== 'Virtuals');
   const virtualPicks = picks.filter((pick) => pick.category === 'Virtuals');
   const odds = picks.reduce((product, pick) => product * Number(pick.odds || 1), 1);
@@ -969,22 +1032,42 @@ function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance,
   const isPreview = picks.length && picks.every((pick) => pick.category === 'Virtuals');
   const bonusQualification = getRegistrationBonusEligibility(picks);
   const bonusStakeValid = Number(stake) > 0 && Number(stake) <= bonusBalance;
+  const matchStateFor = (pick) => {
+    const matchId = String(pick.matchId || '');
+    const liveMatch = liveMatches.find((match) => String(match.parent_match_id || match.game_id || match.match_id || match.matchId || '') === matchId);
+    if (liveMatch) {
+      const liveScore = String(liveMatch.result || liveMatch.score || '').trim();
+      return { label: 'LIVE', score: liveScore || 'In play', live: true };
+    }
+    const finalResult = sportsBookResults.find((result) => String(result.matchId || result.match_id || result.parent_match_id || result.game_id || '') === matchId && (!pick.sportId || !result.sportId || String(result.sportId) === String(pick.sportId)));
+    if (finalResult) {
+      const score = finalResult.score || 'Score posted';
+      const outcome = evaluateSlipPick(pick, score);
+      return { label: outcome === true ? 'WON' : outcome === false ? 'LOST' : finalResult.statusLabel === 'AP' ? 'AET' : 'FT', score, live: false, won: outcome === true, lost: outcome === false };
+    }
+    return { label: 'PENDING', score: 'Live score pending', live: false };
+  };
+  const renderSlipPick = (pick) => {
+    const matchState = matchStateFor(pick);
+    return <div className={`slip-pick${matchState.won ? ' is-won' : matchState.lost ? ' is-lost' : ''}`} key={pick.matchId}><div className="slip-pick__details"><span className="slip-pick__event">{pick.match}</span><span className="slip-pick__market">{pick.marketName}</span><strong>{pick.pick}</strong><span className={`slip-pick__score${matchState.live ? ' is-live' : matchState.label === 'PENDING' ? ' is-pending' : matchState.won ? ' is-won' : matchState.lost ? ' is-lost' : ''}`}><b>{matchState.label}</b> {matchState.score}</span></div><span className="slip-pick__odds">{Number(pick.odds).toFixed(2)}</span><button className="remove-pick" type="button" aria-label={`Remove ${pick.pick} from bet slip`} onClick={() => removePick(pick.matchId)}>×</button></div>;
+  };
   return <aside className={`bet-slip ${className}`}>
-    <div className="bet-slip__heading"><h2>Bet slip</h2><span className="bet-count">{picks.length}</span><div className="bet-slip__actions">{picks.length > 0 && onShare && <button className="slip-share" type="button" onClick={onShare} aria-label="Share bet slip" title="Share bet slip"><span aria-hidden="true">↗</span><span>Share bet slip</span></button>}<button className="slip-clear bet-slip__clear" type="button" onClick={clear} disabled={!picks.length}>Clear</button></div></div>
+    <div className="bet-slip__heading"><h2>Bet slip</h2><span className="bet-count">{picks.length}</span><div className="bet-slip__actions">{picks.length > 0 && onShare && <button className="slip-share" type="button" onClick={onShare} aria-label="Share bet slip" title="Share bet slip"><span aria-hidden="true">↗</span><span>Share bet slip</span></button>}<button className="slip-clear bet-slip__clear" type="button" onClick={clear} disabled={!picks.length}>Clear</button><button className="bet-slip__toggle" type="button" onClick={() => setIsCollapsed((collapsed) => !collapsed)} aria-expanded={!isCollapsed} aria-label={isCollapsed ? 'Expand bet slip' : 'Collapse bet slip'} title={isCollapsed ? 'Expand bet slip' : 'Collapse bet slip'}>{isCollapsed ? '＋' : '−'}</button></div></div>
+    {!isCollapsed && <>
     {!picks.length ? <div className="empty-slip"><div className="empty-slip__icon">＋</div><strong>Your slip is empty</strong><p>Choose an outcome to add a selection.</p></div> : <div className="slip-content">
       {sportsPicks.length > 0 && <div className="slip-section">
         <div className="slip-section__header">
           <span className="slip-section__title">Sports Betting</span>
           <span className="slip-section__count">{sportsPicks.length}</span>
         </div>
-        <div className="slip-picks">{sportsPicks.map((pick) => <div className="slip-pick" key={pick.matchId}><div className="slip-pick__details"><span className="slip-pick__event">{pick.match}</span><span className="slip-pick__market">{pick.marketName}</span><strong>{pick.pick}</strong></div><span className="slip-pick__odds">{Number(pick.odds).toFixed(2)}</span><button className="remove-pick" type="button" aria-label={`Remove ${pick.pick} from bet slip`} onClick={() => removePick(pick.matchId)}>×</button></div>)}</div>
+        <div className="slip-picks">{sportsPicks.map(renderSlipPick)}</div>
       </div>}
       {virtualPicks.length > 0 && <div className="slip-section slip-section--virtual">
         <div className="slip-section__header">
           <span className="slip-section__title">Virtual League</span>
           <span className="slip-section__count">{virtualPicks.length}</span>
         </div>
-        <div className="slip-picks">{virtualPicks.map((pick) => <div className="slip-pick" key={pick.matchId}><div className="slip-pick__details"><span className="slip-pick__event">{pick.match}</span><span className="slip-pick__market">{pick.marketName}</span><strong>{pick.pick}</strong></div><span className="slip-pick__odds">{Number(pick.odds).toFixed(2)}</span><button className="remove-pick" type="button" aria-label={`Remove ${pick.pick} from bet slip`} onClick={() => removePick(pick.matchId)}>×</button></div>)}</div>
+        <div className="slip-picks">{virtualPicks.map(renderSlipPick)}</div>
       </div>}
       <label className="stake-label" htmlFor="stake">Stake</label><div className="stake-input"><span>KSh</span><input id="stake" type="number" min="1" step="1" max={useRegistrationBonus ? bonusBalance : balance} value={stake} onChange={(event) => setStake(event.target.value)} inputMode="decimal" /></div>
       {bonusBalance > 0 && isBook && <div className="bonus-bet-option">
@@ -998,6 +1081,7 @@ function BetSlip({ picks, stake, setStake, removePick, clear, placeBet, balance,
     </div>}
     <p className="slip-note">{!picks.length ? 'Choose selections to start a bet slip.' : !bettingOpen ? 'Betting has closed for a match that has started. Remove that selection to continue.' : useRegistrationBonus ? 'Bonus balance must cover the full stake and cannot be combined with cash. Winning bets pay profit only to your cash balance; voids return the stake to your bonus balance.' : isBook ? 'Stake is deducted from your account balance. Supported sportsbook and SRL markets settle automatically when final results are available.' : isPreview ? 'Preview accumulator. One pick per fixture; another outcome on the same fixture replaces it.' : 'Place sportsbook/SRL bets separately from virtual previews.'}</p>
     {onOpen && <button className="button button--outline" type="button" onClick={onOpen}>Open full bet slip</button>}
+    </>}
   </aside>;
 }
 
@@ -1069,6 +1153,14 @@ function App() {
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [hideFiltersOnScroll, setHideFiltersOnScroll] = useState(false);
   const [toast, setToast] = useState('');
+  const [appNotifications, setAppNotifications] = useState([]);
+  const [notificationPreferences, setNotificationPreferences] = useState(() => {
+    try { return { wins: true, settlement: true, wallet: true, ...JSON.parse(localStorage.getItem('vyrobet-notification-preferences') || '{}') }; } catch { return { wins: true, settlement: true, wallet: true }; }
+  });
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationPage, setNotificationPage] = useState(0);
+  const [notificationsHasMore, setNotificationsHasMore] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
   const toastTimer = useRef();
   const notify = useCallback((message) => {
     setToast(message);
@@ -1155,6 +1247,7 @@ function App() {
   const [fixtureLimit, setFixtureLimit] = useState(PAGE_SIZE);
   const fixtureLoadMoreRef = useRef(null);
   const [liveResults, setLiveResults] = useState([]);
+  const [liveMatches, setLiveMatches] = useState([]);
   const [resultDate, setResultDate] = useState(providerDay());
   const [resultStatus, setResultStatus] = useState('Choose a date and load provider-confirmed full-time results.');
   const [resultLoading, setResultLoading] = useState(false);
@@ -1276,10 +1369,80 @@ function App() {
   });
   const [liveResultPage, setLiveResultPage] = useState(1);
   const [oddsChanges, setOddsChanges] = useState({});
+  const [pendingOddsConfirmation, setPendingOddsConfirmation] = useState(false);
   const [mobileMenuPage, setMobileMenuPage] = useState('sports');
   const accountRef = useRef(account);
   const settlingVirtualBetIds = useRef(new Set());
   accountRef.current = account;
+
+  const mapNotification = useCallback((item) => ({
+    id: item.id,
+    type: item.type,
+    title: item.title,
+    body: item.body,
+    createdAt: item.created_at,
+    read: Boolean(item.read_at),
+  }), []);
+
+  const loadNotifications = useCallback(async (pageIndex = 0, replace = false) => {
+    if (!account.signedIn || !account.userId || !supabase) return;
+    const pageSize = 30;
+    setNotificationsLoading(true);
+    const from = pageIndex * pageSize;
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id,type,title,body,data,read_at,created_at')
+      .eq('user_id', account.userId)
+      .is('archived_at', null)
+      .order('created_at', { ascending: false })
+      .range(from, from + pageSize - 1);
+    setNotificationsLoading(false);
+    if (error) { console.error('Unable to load notifications:', error); return; }
+    const mapped = (data || []).map(mapNotification);
+    setAppNotifications((previous) => replace
+      ? mapped
+      : [...previous, ...mapped.filter((item) => !previous.some((existing) => existing.id === item.id))]);
+    setNotificationPage(pageIndex);
+    setNotificationsHasMore(mapped.length === pageSize);
+  }, [account.signedIn, account.userId, mapNotification]);
+
+  useEffect(() => {
+    if (!account.signedIn || !account.userId || !supabase) {
+      setAppNotifications([]);
+      setNotificationPage(0);
+      setNotificationsHasMore(false);
+      return undefined;
+    }
+    let active = true;
+    loadNotifications(0, true);
+    const channel = supabase.channel(`user-notifications:${account.userId}`)
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${account.userId}`,
+      }, (payload) => {
+        if (!active || !payload.new) return;
+        const notification = mapNotification(payload.new);
+        setAppNotifications((previous) => [notification, ...previous.filter((item) => item.id !== notification.id)]);
+      })
+      .subscribe();
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
+  }, [account.signedIn, account.userId, loadNotifications, mapNotification]);
+
+  const archiveNotification = async (notificationId) => {
+    if (!supabase || !account.userId) return;
+    const { error } = await supabase.from('notifications').update({ archived_at: new Date().toISOString() }).eq('id', notificationId).eq('user_id', account.userId);
+    if (error) { notify('Unable to archive this notification.'); return; }
+    setAppNotifications((items) => items.filter((item) => item.id !== notificationId));
+  };
+
+  const deleteNotification = async (notificationId) => {
+    if (!supabase || !account.userId || !window.confirm('Delete this notification permanently?')) return;
+    const { error } = await supabase.from('notifications').delete().eq('id', notificationId).eq('user_id', account.userId);
+    if (error) { notify('Unable to delete this notification.'); return; }
+    setAppNotifications((items) => items.filter((item) => item.id !== notificationId));
+  };
 
   const currentSport = catalog.find((item) => String(item.id) === String(sportId));
   const shouldShowSlip = page === 'sports' || page === 'live' || page === 'vyro-league';
@@ -1371,6 +1534,7 @@ function App() {
           predictions: Array.isArray(item.predictions) ? item.predictions : [],
           bet_legs: Array.isArray(item.bet_legs) ? item.bet_legs : [],
           bonus_stake: Number(item.bonus_stake) || 0,
+          winnings: Number(item.winnings ?? item.payout ?? item.potential_win) || 0,
           result: item.result || '', settled_at: item.settled_at || '',
           stake: Number(item.stake), status: item.status,
         })),
@@ -1384,7 +1548,7 @@ function App() {
   const loadAdminState = useCallback(async () => {
     if (!supabase) return;
     const [settings, games] = await Promise.all([
-      supabase.from('admin_settings').select('*').in('key', ['jackpots', 'vyro_league', 'jackpot_history']),
+      supabase.from('admin_settings').select('*').in('key', ['jackpots', 'vyro_league', 'jackpot_history', 'sports_branding']),
       supabase.from('vyro_league_games').select('*').order('position'),
     ]);
     if (settings.error || games.error) throw (settings.error || games.error);
@@ -1392,6 +1556,7 @@ function App() {
     const jackpotConfig = rows.find((item) => item.key === 'jackpots')?.value || {};
     const leagueConfig = rows.find((item) => item.key === 'vyro_league')?.value || {};
     const historyRaw = rows.find((item) => item.key === 'jackpot_history')?.value;
+    const branding = rows.find((item) => item.key === 'sports_branding')?.value || {};
     const jackpotHistory = Array.isArray(historyRaw) ? historyRaw : [];
     
     // Load jackpot promo settings for prize tiers
@@ -1403,7 +1568,8 @@ function App() {
       daily: { ...jackpotConfig.daily, ...dailyPromo }, 
       weekly: { ...jackpotConfig.weekly, ...weeklyPromo }, 
       vyroLeague: leagueConfig, 
-      jackpotHistory 
+      jackpotHistory,
+      branding: { leagues: Array.isArray(branding.leagues) ? branding.leagues : [], teams: Array.isArray(branding.teams) ? branding.teams : [] },
     });
     const byLeague = {};
     (games.data || []).forEach((row) => {
@@ -1775,6 +1941,20 @@ function App() {
     return () => window.clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    const refreshLiveMatches = async () => {
+      try {
+        const response = await fetch('/api/live', { headers: { Accept: 'application/json' } });
+        const payload = await response.json();
+        if (alive && response.ok && payload.status_code === 200 && Array.isArray(payload.data?.matches)) setLiveMatches(payload.data.matches);
+      } catch { /* Live scores are optional while the provider is unavailable. */ }
+    };
+    refreshLiveMatches();
+    const interval = window.setInterval(refreshLiveMatches, 30000);
+    return () => { alive = false; window.clearInterval(interval); };
+  }, []);
+
   const saveFinalResults = useCallback((finished, sport = { id: 'all', name: 'All sports' }) => {
     const results = finished.flatMap((match) => {
       const score = finalScore(match);
@@ -2131,7 +2311,7 @@ function App() {
     window.open(`sms:?body=${encodeURIComponent(message)}`, '_blank');
   };
 
-  const placeBet = async () => {
+  const placeBet = async (oddsConfirmed = false) => {
     if (betBusy) return;
     const cashBet = picks.length > 0 && picks.every((pick) => isCashBetCategory(pick.category));
     const previewBet = picks.length > 0 && picks.every((pick) => pick.category === 'Virtuals');
@@ -2166,6 +2346,13 @@ function App() {
     const stakeAmount = Number(stake);
     if (!Number.isFinite(stakeAmount) || stakeAmount <= 0) { notify('Enter a valid stake.'); return; }
     if (!picks.length) { notify('Choose at least one outcome first.'); return; }
+    if (!oddsConfirmed) {
+      const changedPick = picks.find((pick) => Object.keys(oddsChanges).some((key) => key.startsWith(`${String(pick.matchId)}:`)));
+      if (changedPick) {
+        setPendingOddsConfirmation(true);
+        return;
+      }
+    }
     
     // Check betting limits
     if (cashBet && !useRegistrationBonus) {
@@ -3345,6 +3532,64 @@ function App() {
       notify('Supabase profile saved.');
     } catch (error) { console.error(error); notify(error.message || 'Unable to save the profile.'); }
   };
+
+  const updateNotificationPreferences = (next) => {
+    setNotificationPreferences(next);
+    try { localStorage.setItem('vyrobet-notification-preferences', JSON.stringify(next)); } catch { /* ignore storage errors */ }
+  };
+
+  const cashOutBet = async (bet) => {
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error('Log in again before cashing out.');
+      const headers = { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      const readPayload = async (response) => {
+        const text = await response.text();
+        if (!text.trim()) throw new Error(response.status === 405 ? 'Cash-out endpoint is not active. Restart the backend server and try again.' : `Cash-out server returned an empty response (${response.status}).`);
+        try { return JSON.parse(text); } catch { throw new Error(`Cash-out server returned an invalid response (${response.status}).`); }
+      };
+      const quoteResponse = await fetch('/api/cashout', { method: 'POST', headers, body: JSON.stringify({ betId: bet.id, preview: true }) });
+      const quotePayload = await readPayload(quoteResponse);
+      if (!quoteResponse.ok) throw new Error(quotePayload.error || 'Cash-out is unavailable.');
+      const quote = quotePayload.quote;
+      if (!window.confirm(`Cash out Bet #${bet.id} for ${kes(quote.cashoutAmount)}?\n\nOriginal odds: ${Number(quote.originalOdds).toFixed(2)}\nCurrent odds: ${Number(quote.currentOdds).toFixed(2)}\nCash-out margin: ${(Number(quote.margin) * 100).toFixed(0)}%`)) return;
+      const response = await fetch('/api/cashout', { method: 'POST', headers, body: JSON.stringify({ betId: bet.id }) });
+      const payload = await readPayload(response);
+      if (!response.ok) throw new Error(payload.error || 'Cash-out failed.');
+      await loadAccount(sessionData.session.user);
+      notify(`Bet #${bet.id} cashed out for ${kes(payload.result?.cashout_amount || quote.cashoutAmount)}.`);
+    } catch (error) { notify(error.message || 'Cash-out is unavailable.'); }
+  };
+
+  const reportBetIssue = (bet) => {
+    const subject = encodeURIComponent(`Result dispute for Bet #${bet.id}`);
+    const body = encodeURIComponent(`Bet ID: ${bet.id}\nStatus: ${bet.status}\nPlease describe the result issue and include the affected game ID if available.`);
+    window.location.href = `mailto:admin@vyrosocial.com?subject=${subject}&body=${body}`;
+  };
+  const changePassword = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const currentPassword = String(data.get('currentPassword') || '');
+    const newPassword = String(data.get('newPassword') || '');
+    const confirmPassword = String(data.get('confirmPassword') || '');
+    if (newPassword.length < 8) { notify('Your new password must be at least 8 characters.'); return; }
+    if (newPassword !== confirmPassword) { notify('New passwords do not match.'); return; }
+    if (!account.email || !currentPassword) { notify('Enter your current password to continue.'); return; }
+    try {
+      const { error: verifyError } = await supabase.auth.signInWithPassword({ email: account.email, password: currentPassword });
+      if (verifyError) throw new Error('Your current password is incorrect.');
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      form.reset();
+      notify('Password changed successfully.');
+    } catch (error) {
+      console.error('Unable to change password:', error);
+      notify(error.message || 'Unable to change your password.');
+    }
+  };
   const signOut = async () => {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
@@ -3828,6 +4073,19 @@ function App() {
   }, [page, picks.length, mobileSidebar, shouldShowSlip]);
 
   const currentPromotion = PROMOTIONS.find((item) => item.slug === promotionSlug);
+  const jackpotPrizeBreakdown = jackpotConfig.tiers && jackpotConfig.tiers.length > 0 ? (
+    <div className="jackpot-prize-breakdown">
+      <p className="eyebrow eyebrow--small">PRIZE BREAKDOWN</p>
+      <h4>How winners share the jackpot</h4>
+      <div className="jackpot-tiers">
+        {jackpotConfig.tiers.map((tier, index) => {
+          const prizeAmount = (jackpotConfig.total_prize || jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000)) * tier.percentage / 100;
+          return <div className="jackpot-tier" key={index}><div className="jackpot-tier__header"><strong>{tier.label || `${tier.correct}/${jackpotConfig.total_games || (jackpotType === 'daily' ? 13 : 17)} correct`}</strong><span>{tier.percentage}% of prize pool</span></div><div className="jackpot-tier__prize"><span>All winners share</span><strong>{kes(prizeAmount)}</strong></div></div>;
+        })}
+      </div>
+      <p className="jackpot-tier-note">Winners in each tier share the prize amount equally. For example, if 5 players get {jackpotType === 'daily' ? '13/13' : '17/17'} correct, they each receive {kes((jackpotConfig.total_prize || jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000)) * (jackpotConfig.tiers[0]?.percentage || 50) / 100 / 5)}.</p>
+    </div>
+  ) : null;
 
   return <>
     <div className="notice"><span className="notice__dot" aria-hidden="true" /> Sportsbook and Casino betting · M-Pesa wallet <a href="#responsible-play">Play responsibly</a></div>
@@ -3840,6 +4098,22 @@ function App() {
         {!account.signedIn && <><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('signin')}>Log in</button><button className="nav-link nav-link--auth" type="button" onClick={() => setAuthModal('join')}>Join now</button></>}
       </nav>
       <div className="header-actions">
+        {account.signedIn && <div className="notification-center">
+          <button className="notification-button" type="button" aria-label={`${appNotifications.filter((item) => !item.read).length} unread notifications`} aria-expanded={notificationsOpen} onClick={async () => {
+            const opening = !notificationsOpen;
+            setNotificationsOpen(opening);
+            if (!opening || !supabase || !account.userId) return;
+            const unread = appNotifications.filter((item) => !item.read).map((item) => item.id);
+            if (!unread.length) return;
+            const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', unread).eq('user_id', account.userId);
+            if (!error) setAppNotifications((items) => items.map((item) => ({ ...item, read: true })));
+          }}><span aria-hidden="true">♢</span>{appNotifications.some((item) => !item.read) && <b>{appNotifications.filter((item) => !item.read).length}</b>}</button>
+          {notificationsOpen && <div className="notification-panel" role="dialog" aria-label="Notifications"><div className="notification-panel__heading"><strong>Notifications</strong><button type="button" onClick={async () => {
+            if (!supabase || !account.userId) return;
+            const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', account.userId).is('read_at', null);
+            if (!error) setAppNotifications((items) => items.map((item) => ({ ...item, read: true })));
+          }}>Mark all read</button></div>{appNotifications.length ? <>{appNotifications.map((item) => <article className={`notification-item${item.read ? '' : ' is-unread'}`} key={item.id}><strong>{item.title}</strong><p>{item.body}</p><small>{new Date(item.createdAt).toLocaleString()}</small><div className="notification-item__actions"><button type="button" onClick={() => archiveNotification(item.id)}>Archive</button><button type="button" onClick={() => deleteNotification(item.id)}>Delete</button></div></article>)}{notificationsHasMore && <button className="notification-load-more" type="button" disabled={notificationsLoading} onClick={() => loadNotifications(notificationPage + 1)}>{notificationsLoading ? 'Loading…' : 'Load more'}</button>}</> : <p className="notification-panel__empty">You’re all caught up.</p>}</div>}
+        </div>}
         {account.signedIn && <button className="header-account-balance" type="button" aria-label="Deposit or withdraw" onClick={() => setWalletModal('actions')}>
           <div className="header-balance-item">
             <small>Cash</small>
@@ -3893,7 +4167,7 @@ function App() {
       </div>
       <article className="promotion-detail__card">
         <div className={`promotion-card__image promotion-card__image--${currentPromotion.style} promotion-card__image--poster`}>
-          <img src={currentPromotion.poster} alt={currentPromotion.title} />
+          <img src={currentPromotion.poster} alt={currentPromotion.title} loading="lazy" decoding="async" />
         </div>
         <div className="promotion-card__content">
           <p className="eyebrow eyebrow--small">FEATURED OFFER</p>
@@ -4054,21 +4328,6 @@ function App() {
     {(page === 'sports' || page === 'live') && <section className={`content-layout${page === 'sports' ? ' content-layout--sports' : ''}`} aria-label="Sportsbook events">
       <button className="sports-sidebar-backdrop" type="button" aria-label="Close sports menu" hidden={!mobileSidebar} onClick={() => setMobileSidebar(false)} />
       <aside className={`sports-sidebar${mobileSidebar ? ' is-open' : ''}`} aria-label="Available sports" aria-hidden={mobileSidebar ? 'false' : undefined}>
-        {page === 'sports' && <section className="popular-fixtures" aria-label="Popular sportsbook fixtures">
-          <div className="popular-fixtures__heading">
-            <div><p className="eyebrow eyebrow--small">UPCOMING FIXTURES</p><h3>Top leagues</h3></div>
-            <div className="popular-fixtures__controls">
-              <button type="button" aria-label="Previous popular fixture" disabled={popularFixtureMatches.length < 2} onClick={() => movePopularSlide(-1)}>‹</button>
-              <span aria-live="off">{popularFixtureMatches.length ? `${activePopularSlide + 1} / ${popularFixtureMatches.length}` : '—'}</span>
-              {!window.matchMedia('(prefers-reduced-motion: reduce)').matches && <button type="button" aria-label={popularAutoplayPaused ? 'Resume popular fixtures autoplay' : 'Pause popular fixtures autoplay'} aria-pressed={popularAutoplayPaused} title={popularAutoplayPaused ? 'Resume automatic slides' : 'Pause automatic slides'} disabled={popularFixtureMatches.length < 2} onClick={() => setPopularAutoplayPaused((paused) => !paused)}>{popularAutoplayPaused ? '▶' : 'Ⅱ'}</button>}
-              <button type="button" aria-label="Next popular fixture" disabled={popularFixtureMatches.length < 2} onClick={() => movePopularSlide(1)}>›</button>
-            </div>
-          </div>
-          {needsIndependentPopularFixtures && popularUpcomingError && <p className="popular-fixtures__empty" role="status">{popularUpcomingError}</p>}
-          {popularFixtureMatches.length
-            ? <div className="popular-fixtures__slide" key={`${popularFixtureMatches[activePopularSlide].parent_match_id || popularFixtureMatches[activePopularSlide].game_id || activePopularSlide}`}><EventCard match={popularFixtureMatches[activePopularSlide]} index={activePopularSlide} sport={{ id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} category="Sportsbook" oddsChanges={oddsChanges} /></div>
-            : <p className="popular-fixtures__empty">{(needsIndependentPopularFixtures ? popularUpcomingLoading : eventsLoading) ? 'Loading upcoming top-league fixtures…' : 'Upcoming matches across available fixture dates will appear here when available.'}</p>}
-        </section>}
         <div className="sports-sidebar__heading"><div className="section-label">SPORTS</div><button className="sports-sidebar__close" type="button" aria-label="Close sports menu" onClick={() => setMobileSidebar(false)}>×</button></div>
         <div className="sports-list" aria-label="Available sports">
           <button type="button" className={`sport-item${!sportId ? ' is-selected' : ''}`} onClick={() => chooseSport('')}><span>◈</span><span>All sports</span><span className="sport-count">{sportsCatalogCount}</span></button>
@@ -4076,6 +4335,10 @@ function App() {
         </div><div className="sidebar-card"><span className="sidebar-card__icon">♧</span><strong>Play your way</strong><p>Set limits and take breaks. Keep play fun.</p><a href="#responsible-play" onClick={(event) => { event.preventDefault(); setPolicyModal('responsible'); }}>Learn more <span aria-hidden="true">→</span></a></div>
       </aside>
       <div className="sports-main">
+        {page === 'sports' && <section className="popular-fixtures popular-fixtures--mobile-home" aria-label="Popular sportsbook fixtures">
+          <div className="popular-fixtures__heading"><div><p className="eyebrow eyebrow--small">UPCOMING FIXTURES</p><h3>Top leagues</h3></div><div className="popular-fixtures__controls"><button type="button" aria-label="Previous popular fixture" disabled={popularFixtureMatches.length < 2} onClick={() => movePopularSlide(-1)}>‹</button><span aria-live="off">{popularFixtureMatches.length ? `${activePopularSlide + 1} / ${popularFixtureMatches.length}` : '—'}</span><button type="button" aria-label="Next popular fixture" disabled={popularFixtureMatches.length < 2} onClick={() => movePopularSlide(1)}>›</button></div></div>
+          {popularFixtureMatches.length ? <div className="popular-fixtures__slide" key={`${popularFixtureMatches[activePopularSlide].parent_match_id || popularFixtureMatches[activePopularSlide].game_id || activePopularSlide}`}><EventCard match={popularFixtureMatches[activePopularSlide]} index={activePopularSlide} sport={{ id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} category="Sportsbook" oddsChanges={oddsChanges} branding={adminState.branding} compactTeams /></div> : <p className="popular-fixtures__empty">{(needsIndependentPopularFixtures ? popularUpcomingLoading : eventsLoading) ? 'Loading upcoming top-league fixtures…' : 'Upcoming matches across available fixture dates will appear here when available.'}</p>}
+        </section>}
         {/* Crash Games Shortcuts - Always visible */}
         {page === 'sports' && !selectedGame && (() => {
           const crashGames = casinoGames.filter((game) => {
@@ -4105,7 +4368,7 @@ function App() {
                   }
                 } catch { /* invalid image link */ }
                 return <article className="crash-game-shortcut" key={game.id || `${title}-${index}`} onClick={() => launchCasinoGame(game)}>
-                  {image ? <img src={image} alt={title} onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="crash-game-shortcut__placeholder">{title.slice(0, 1)}</div>}
+                    {image ? <img src={image.replace(/^http:\/\//i, 'https://')} alt={title} loading={index < 6 ? 'eager' : 'lazy'} decoding="async" onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="crash-game-shortcut__placeholder">{title.slice(0, 1)}</div>}
                   <div className="crash-game-shortcut__info">
                     <h4>{title}</h4>
                     <span>{game.provider || 'Provider'}</span>
@@ -4223,7 +4486,7 @@ function App() {
                 <>
                   {eventsLoading
                     ? Array.from({ length: 3 }, (_, index) => <div className="event-card-skeleton" aria-hidden="true" key={index}><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /><span className="event-card-skeleton__line" /></div>)
-                    : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} oddsChanges={oddsChanges} />)}
+                    : visibleMatches.slice(0, fixtureLimit).map((match, index) => <EventCard key={`${match.parent_match_id || match.game_id || index}`} match={match} index={index} sport={currentSport || { id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} oddsChanges={oddsChanges} branding={adminState.branding} />)}
                   {!eventsLoading && fixtureLimit < visibleMatches.length && <>
                     <button className="button button--outline fixture-load-more" type="button" onClick={() => setFixtureLimit((value) => Math.min(value + PAGE_SIZE, visibleMatches.length))}>Load next {Math.min(PAGE_SIZE, visibleMatches.length - fixtureLimit)} fixtures ({visibleMatches.length - fixtureLimit} remaining)</button>
                     <div className="fixture-load-sentinel" ref={fixtureLoadMoreRef} aria-hidden="true" />
@@ -4236,7 +4499,13 @@ function App() {
           </>
         )}
       </div>
-      {account.signedIn && <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} />}
+      {page === 'sports' && <aside className="top-league-sidebar" aria-label="Top league fixtures">
+        <section className="popular-fixtures popular-fixtures--right" aria-label="Popular sportsbook fixtures">
+          <div className="popular-fixtures__heading"><div><p className="eyebrow eyebrow--small">UPCOMING FIXTURES</p><h3>Top leagues</h3></div><div className="popular-fixtures__controls"><button type="button" aria-label="Previous popular fixture" disabled={popularFixtureMatches.length < 2} onClick={() => movePopularSlide(-1)}>‹</button><span aria-live="off">{popularFixtureMatches.length ? `${activePopularSlide + 1} / ${popularFixtureMatches.length}` : '—'}</span><button type="button" aria-label="Next popular fixture" disabled={popularFixtureMatches.length < 2} onClick={() => movePopularSlide(1)}>›</button></div></div>
+          {popularFixtureMatches.length ? <div className="popular-fixtures__slide" key={`${popularFixtureMatches[activePopularSlide].parent_match_id || popularFixtureMatches[activePopularSlide].game_id || activePopularSlide}`}><EventCard match={popularFixtureMatches[activePopularSlide]} index={activePopularSlide} sport={{ id: 'all', name: 'All sports' }} picks={picks} onPick={choosePick} onOpenGame={openGameMarkets} category="Sportsbook" oddsChanges={oddsChanges} branding={adminState.branding} compactTeams /></div> : <p className="popular-fixtures__empty">{(needsIndependentPopularFixtures ? popularUpcomingLoading : eventsLoading) ? 'Loading upcoming top-league fixtures…' : 'Upcoming matches across available fixture dates will appear here when available.'}</p>}
+        </section>
+        {account.signedIn && <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} liveMatches={liveMatches} sportsBookResults={sportsBookResults} />}
+      </aside>}
       {page === 'sports' && <DesktopActivityRail />}
     </section>}
 
@@ -4342,7 +4611,7 @@ function App() {
                 }
               } catch { /* invalid image link */ }
               return <article className="casino-game-card" key={game.id || `${title}-${index}`}>
-                {image ? <img className="casino-game-card__image" src={image} alt={`${title} game artwork`} loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="casino-game-card__art">{title.slice(0, 1)}</div>}
+                {image ? <img className="casino-game-card__image" src={image.replace(/^http:\/\//i, 'https://')} alt={`${title} game artwork`} loading={index < 12 ? 'eager' : 'lazy'} referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="casino-game-card__art">{title.slice(0, 1)}</div>}
                 <div className="casino-game-card__details">
                   <small className="casino-game-card__provider">{game.provider || 'Provider'}</small>
                   <h4>{title}</h4>
@@ -4394,7 +4663,7 @@ function App() {
                     }
                   } catch { /* invalid image link */ }
                   return <div key={game.id || index} className="casino-popular-item" onClick={() => launchCasinoGame(game)}>
-                    {image ? <img src={image} alt={title} onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="casino-popular-item__placeholder">{title.slice(0, 1)}</div>}
+                    {image ? <img src={image.replace(/^http:\/\//i, 'https://')} alt={title} loading={index < 6 ? 'eager' : 'lazy'} decoding="async" onError={(event) => { event.currentTarget.src = '/vyrobet-logo.png'; }} /> : <div className="casino-popular-item__placeholder">{title.slice(0, 1)}</div>}
                     <div className="casino-popular-item__info">
                       <p className="casino-popular-item__title">{title}</p>
                       <span className="casino-popular-item__provider">{game.provider || 'Provider'}</span>
@@ -4487,7 +4756,7 @@ function App() {
           {virtual && <button className="vmv-watch-btn" type="button" onClick={() => setWatchingMatch({ match: feedMatch, virtualKey: key })}>▶ Watch</button>}
         </div>;
       })}</div>}{leagueMatches.length > 0 && leagueStatus && <p className="feed-status" role="status">{leagueStatus}</p>}{!leagueMatches.length && <div className="vyro-feed-empty"><strong>{leagueStatus || 'No fixtures added yet'}</strong><p>{leagueCategory === 'srl' ? 'Upcoming simulated reality league games and odds are loaded from the sports feed.' : 'No upcoming fixtures are available for this league.'}</p></div>}</section>
-      <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} className="bet-slip--league" bettingOpen={virtualBettingOpen} onShare={shareSlip} />
+      <BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} className="bet-slip--league" bettingOpen={virtualBettingOpen} onShare={shareSlip} liveMatches={liveMatches} sportsBookResults={sportsBookResults} />
       <section className="vyro-results">
         <div className="vyro-results__heading">
           <div><p className="eyebrow eyebrow--small">MATCH HISTORY</p><h3>Latest 5 rounds</h3></div>
@@ -4658,33 +4927,9 @@ function App() {
       <div className="jackpot-period-menu" role="group" aria-label="Jackpot periods"><button className={`category-option${jackpotType === 'weekly' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'weekly'} onClick={() => setJackpotType('weekly')}>Weekly Jackpot</button><button className={`category-option${jackpotType === 'daily' ? ' is-active' : ''}`} type="button" aria-pressed={jackpotType === 'daily'} onClick={() => setJackpotType('daily')}>Daily Jackpot</button><button className="jackpot-my-bets-trigger" type="button" aria-haspopup="dialog" onClick={() => setJackpotBetsModal(true)}><span>My bets</span><span>{jackpotBets.length}</span></button></div>
       <section className="collection-panel"><h3>{jackpotType === 'daily' ? 'Daily Jackpot' : 'Weekly Jackpot'}</h3><div className="jackpot-details"><dl className="jackpot-metrics"><div className="jackpot-metric"><dt>Jackpot amount</dt><dd>{kes(jackpotConfig.total_prize || jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000))}</dd></div><div className="jackpot-metric"><dt>Games</dt><dd>{jackpotGames.length}<small>Selected by admin</small></dd></div><div className="jackpot-metric"><dt>Bonus starts at</dt><dd>{jackpotConfig.bonus || (jackpotType === 'daily' ? 10 : 15)} / {jackpotGames.length}<small>Correct predictions</small></dd></div><div className="jackpot-metric"><dt>Stake per entry</dt><dd>{kes(jackpotConfig.stake_per_entry || jackpotConfig.stake || (jackpotType === 'daily' ? 20 : 49))}</dd></div></dl>
         
-        {jackpotConfig.tiers && jackpotConfig.tiers.length > 0 && (
-          <div className="jackpot-prize-breakdown">
-            <p className="eyebrow eyebrow--small">PRIZE BREAKDOWN</p>
-            <h4>How winners share the jackpot</h4>
-            <div className="jackpot-tiers">
-              {jackpotConfig.tiers.map((tier, index) => {
-                const prizeAmount = (jackpotConfig.total_prize || jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000)) * tier.percentage / 100;
-                return (
-                  <div className="jackpot-tier" key={index}>
-                    <div className="jackpot-tier__header">
-                      <strong>{tier.label || `${tier.correct}/${jackpotConfig.total_games || (jackpotType === 'daily' ? 13 : 17)} correct`}</strong>
-                      <span>{tier.percentage}% of prize pool</span>
-                    </div>
-                    <div className="jackpot-tier__prize">
-                      <span>All winners share</span>
-                      <strong>{kes(prizeAmount)}</strong>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="jackpot-tier-note">Winners in each tier share the prize amount equally. For example, if 5 players get {jackpotType === 'daily' ? '13/13' : '17/17'} correct, they each receive {kes((jackpotConfig.total_prize || jackpotConfig.prize || (jackpotType === 'daily' ? 100000 : 500000)) * (jackpotConfig.tiers[0]?.percentage || 50) / 100 / 5)}.</p>
-          </div>
-        )}
-        
         <p className="jackpot-admin-note">The {jackpotGames.length || (jackpotType === 'daily' ? 13 : 17)} games for each {jackpotType === 'daily' ? 'Daily' : 'Weekly'} Jackpot round are selected by admin.</p>
         <div className="jackpot-results-section"><section className="jackpot-results"><p className="eyebrow eyebrow--small">RESULTS</p><h4>Winning combination</h4><div className={`jackpot-results-placeholder${matchedCount === jackpotGames.length && jackpotGames.length ? ' is-settled' : ''}`} aria-live="polite">{!jackpotGames.length ? 'Winning combination results will appear here when published.' : <><strong className={`jackpot-results__status${matchedCount < jackpotGames.length ? ' is-pending' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? ' is-won' : ' is-lost'}`}>{matchedCount < jackpotGames.length ? `Waiting for final results · ${matchedCount}/${jackpotGames.length}` : !Object.keys(jackpotPredictions[jackpotType]).length ? 'Winning combination complete · No entry submitted' : jackpotCorrect === jackpotGames.length ? 'Jackpot entry won' : jackpotCorrect >= (Number(jackpotConfig.bonus) || (jackpotType === 'daily' ? 10 : 15)) ? 'Bonus qualification reached' : 'Jackpot entry lost'}</strong><div className="jackpot-results__combination">{jackpotOutcomes.map((outcome, index) => <span className="jackpot-results__outcome" key={index} aria-label={outcome ? `Game ${index + 1}: ${outcome}` : `Game ${index + 1}: result pending`}>{outcome || '?'}</span>)}</div><span className="jackpot-results__summary">{matchedCount < jackpotGames.length ? 'The winning combination updates as sportsbook fixtures finish.' : `${jackpotCorrect}/${jackpotGames.length} predictions match final results.`}</span></>}</div></section></div>
+        <div className="jackpot-selection-guide"><div><p className="eyebrow eyebrow--small">MAKE YOUR PICKS</p><strong>Choose manually or fill the round automatically</strong><span>Tap 1, X, or 2 on each game to select manually. Auto select fills every game for you.</span></div><div className="jackpot-selection-guide__actions"><button className="button button--outline" type="button" disabled={!jackpotGames.length || jackpotClosed || jackpotBusy === jackpotType} onClick={() => setJackpotAction(jackpotType, 'auto')}>Auto select</button><button className="button button--outline" type="button" disabled={!Object.keys(jackpotPredictions[jackpotType]).length || jackpotBusy === jackpotType} onClick={() => setJackpotAction(jackpotType, 'clear')}>Clear</button></div></div>
         <div className="jackpot-admin-games">{jackpotGames.length ? jackpotGames.map((game, index) => {
           const fixture = game.fixture || {};
           const market = (fixture.markets || []).find((item) => /1\s*x\s*2|match\s*odds/i.test(String(item.odd_type || '')));
@@ -4693,7 +4938,7 @@ function App() {
           return <div className="jackpot-game-row" key={fixture.parent_match_id || fixture.game_id || index}><span className="jackpot-game-row__number">{index + 1}</span><div className="jackpot-game-row__details"><strong>{game.teams || `${home} vs ${away}`}</strong><span>{formatStartTime(game.time || fixture.start_time)}</span></div><div className="jackpot-picks">{['1', 'X', '2'].map((outcome) => <button className="jackpot-pick" key={outcome} type="button" disabled={jackpotClosed} aria-pressed={jackpotPredictions[jackpotType][index] === outcome} aria-label={`${outcome === '1' ? home : outcome === '2' ? away : 'Draw'}, outcome ${outcome}${odds[outcome] ? `, odds ${odds[outcome].toFixed(2)}` : ''}`} onClick={() => savePrediction(jackpotType, index, outcome)}><span>{outcome}</span><small>{outcome === '1' ? home : outcome === '2' ? away : 'Draw'}</small><strong>{odds[outcome] ? odds[outcome].toFixed(2) : '--'}</strong></button>)}</div></div>;
         }) : <p className="jackpot-empty-state">No jackpot games have been published yet. Prediction controls will be available when the round is ready.</p>}</div>
         {jackpotClosed && jackpotGames.length > 0 && <div className="jackpot-live-notice"><div className="jackpot-live-notice__icon">⚽</div><div className="jackpot-live-notice__content"><strong>Jackpot games are currently playing</strong><p>This round is now live. Next {jackpotType === 'daily' ? 'daily' : 'weekly'} jackpot will be updated soon with new games.</p></div></div>}
-        <div className="jackpot-entry"><span>{jackpotClosed ? 'Betting closed — games have started' : jackpotGames.length ? `${Object.keys(jackpotPredictions[jackpotType]).length} / ${jackpotGames.length} predictions selected` : 'Waiting for jackpot games'}</span><div className="jackpot-entry__actions"><button className="button button--outline" type="button" disabled={!jackpotGames.length || jackpotClosed || jackpotBusy === jackpotType} onClick={() => setJackpotAction(jackpotType, 'auto')}>Auto select</button><button className="button button--outline" type="button" disabled={!Object.keys(jackpotPredictions[jackpotType]).length || jackpotBusy === jackpotType} onClick={() => setJackpotAction(jackpotType, 'clear')}>Clear</button><button className="button button--primary" type="button" disabled={!jackpotGames.length || jackpotClosed || Object.keys(jackpotPredictions[jackpotType]).length !== jackpotGames.length || jackpotBusy === jackpotType} onClick={() => submitJackpot(jackpotType)}>Submit predictions</button></div></div>
+        <div className="jackpot-entry"><span>{jackpotClosed ? 'Betting closed — games have started' : jackpotGames.length ? `${Object.keys(jackpotPredictions[jackpotType]).length} / ${jackpotGames.length} predictions selected` : 'Waiting for jackpot games'}</span><div className="jackpot-entry__actions"><button className="button button--primary" type="button" disabled={!jackpotGames.length || jackpotClosed || Object.keys(jackpotPredictions[jackpotType]).length !== jackpotGames.length || jackpotBusy === jackpotType} onClick={() => submitJackpot(jackpotType)}>Submit predictions</button></div></div>
       </div></section>
 
       {/* Previous jackpots history */}
@@ -4759,9 +5004,10 @@ function App() {
           <Pagination page={jackpotHistoryPage} count={history.length} pageSize={5} onChange={setJackpotHistoryPage} label="Jackpot history pages" />
         </section>;
       })()}
+      {jackpotPrizeBreakdown}
     </section>}
 
-    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} referralEntries={referralEntries} referralCounts={referralCounts} referralHistory={referralHistory} referralLoading={referralLoading} referralError={referralError} referralCopyStatus={referralCopyStatus} copyReferralLink={copyReferralLink} referralReward={referralReward} referralPool={referralPool} referralPrizes={referralPrizes} />}
+    {page === 'account' && <AccountPage account={account} loading={accountLoading} accountTab={accountTab} setAccountTab={setAccountTab} saveProfile={saveProfile} changePassword={changePassword} signOut={signOut} openWallet={setWalletModal} balance={balance} bonusBalance={bonusBalance} transactions={account.transactions} bets={account.bets} sportsBookResults={sportsBookResults} betFilter={betFilter} setBetFilter={setBetFilter} deletePendingBet={deletePendingBet} expandedBetIds={expandedBetIds} setExpandedBetIds={setExpandedBetIds} transactionPage={transactionPage} setTransactionPage={setTransactionPage} accountPage={accountPage} setAccountPage={setAccountPage} referralEntries={referralEntries} referralCounts={referralCounts} referralHistory={referralHistory} referralLoading={referralLoading} referralError={referralError} referralCopyStatus={referralCopyStatus} copyReferralLink={copyReferralLink} referralReward={referralReward} referralPool={referralPool} referralPrizes={referralPrizes} notificationPreferences={notificationPreferences} updateNotificationPreferences={updateNotificationPreferences} cashOutBet={cashOutBet} reportBetIssue={reportBetIssue} />}
 
     {page === 'results' && <section className="results-page">
       <div className="results-page__hero">
@@ -5029,7 +5275,7 @@ function App() {
     </nav>
     {shouldShowSlip && picks.length > 0 && <button className="mobile-slip-bar" type="button" aria-controls="bet-slip-modal" aria-haspopup="dialog" onClick={() => setSlipModal(true)}><span className="mobile-slip-bar__details"><strong>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong><span>{useRegistrationBonus ? 'Potential winnings' : 'Potential return'} {kes(Number(stake) * (useRegistrationBonus ? Math.max(0, picks.reduce((value, pick) => value * Number(pick.odds || 1), 1) - 1) : picks.reduce((value, pick) => value * Number(pick.odds || 1), 1)))}</span></span><span className="mobile-slip-bar__action">View bet slip →</span></button>}
 
-    <Dialog open={slipModal} onClose={() => setSlipModal(false)} className={`bet-slip-modal${page === 'vyro-league' ? ' bet-slip-modal--league' : ''}`} labelledBy="bet-slip-modal-title"><div className="bet-slip-modal__panel"><div className="bet-slip-modal__top"><div><p className="eyebrow eyebrow--small">{page === 'vyro-league' ? 'VYRO LEAGUE / SRL PICKS' : 'YOUR PICKS'}</p><h2 id="bet-slip-modal-title">{page === 'vyro-league' ? 'League bet slip' : 'Bet slip'}</h2><span className="bet-slip-modal__count">{picks.length} {picks.length === 1 ? 'pick' : 'picks'}</span></div><div className="bet-slip-modal__balance"><span>Available balance</span><strong>{kes(balance)}</strong><small>Registration bonus: {kes(bonusBalance)}</small></div><button className="bet-slip-modal__close" type="button" aria-label="Close bet slip" onClick={() => setSlipModal(false)}>×</button></div><BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} /></div></Dialog>
+    <Dialog open={slipModal} onClose={() => setSlipModal(false)} className={`bet-slip-modal${page === 'vyro-league' ? ' bet-slip-modal--league' : ''}`} labelledBy="bet-slip-modal-title"><div className="bet-slip-modal__panel"><div className="bet-slip-modal__top"><div><p className="eyebrow eyebrow--small">{page === 'vyro-league' ? 'VYRO LEAGUE / SRL PICKS' : 'YOUR PICKS'}</p><h2 id="bet-slip-modal-title">{page === 'vyro-league' ? 'League bet slip' : 'Bet slip'}</h2><span className="bet-slip-modal__count">{picks.length} {picks.length === 1 ? 'pick' : 'picks'}</span></div><div className="bet-slip-modal__balance"><span>Available balance</span><strong>{kes(balance)}</strong><small>Registration bonus: {kes(bonusBalance)}</small></div><button className="bet-slip-modal__close" type="button" aria-label="Close bet slip" onClick={() => setSlipModal(false)}>×</button></div><BetSlip picks={picks} stake={stake} setStake={setStake} removePick={removePick} clear={clearPicks} placeBet={placeBet} balance={balance} bonusBalance={bonusBalance} useRegistrationBonus={useRegistrationBonus} setUseRegistrationBonus={setUseRegistrationBonus} busy={betBusy} bettingOpen={virtualBettingOpen} onShare={shareSlip} liveMatches={liveMatches} sportsBookResults={sportsBookResults} /></div></Dialog>
 
     <Dialog open={resultsModal} onClose={() => setResultsModal(false)} className="live-results-modal" labelledBy="live-results-title"><div className="live-results-modal__panel"><section className="live-results"><div className="live-results__heading"><div><p className="eyebrow eyebrow--small">CONFIRMED FINAL SCORES</p><h3 id="live-results-title">Full-time results</h3></div><div className="live-results__heading-actions"><span className="live-results__count">{liveResults.length || sportsBookResults.length} results</span><button className="live-results-modal__close" type="button" aria-label="Close full-time results" onClick={() => setResultsModal(false)}>×</button></div></div><div className="live-results__controls"><label htmlFor="live-results-day">Results date</label><input id="live-results-day" type="date" value={resultDate} onChange={(event) => setResultDate(event.target.value)} /><button className="live-results__refresh" type="button" disabled={resultLoading} onClick={loadResults}>{resultLoading ? 'Loading…' : 'Load results'}</button></div><p className="live-results__status" role="status" aria-live="polite">{resultStatus}</p><div className="live-results__list" aria-live="polite">{(liveResults.length ? liveResults : sportsBookResults).slice((liveResultPage - 1) * PAGE_SIZE, liveResultPage * PAGE_SIZE).map((result, index) => <article className="live-result" key={`${result.matchId}-${index}`}><div className="live-result__fixture"><strong className="live-result__teams">{result.fixtureName || `${result.homeTeam} vs ${result.awayTeam}`}</strong><span className="live-result__meta">{[result.sportName, result.competitionName, result.startTime].filter(Boolean).join(' · ')}</span></div><strong className="live-result__score">{result.score || 'Score unavailable'}</strong><span className={`live-result__status${result.statusLabel === 'AP' ? ' is-after-penalties' : ''}`}>{result.statusLabel || 'FT'}</span></article>)}{!(liveResults.length || sportsBookResults.length) && <p className="live-results__empty">Choose a date and load provider-confirmed full-time results.</p>}</div><Pagination page={liveResultPage} count={(liveResults.length || sportsBookResults.length)} onChange={setLiveResultPage} label="Full-time result pages" /></section></div></Dialog>
 
@@ -5460,7 +5706,9 @@ function App() {
                 const parts = String(result.score).split(':').map(Number);
                 if (parts.length === 2) {
                   const actualOutcome = parts[0] > parts[1] ? '1' : parts[0] < parts[1] ? '2' : 'X';
-                  const prediction = String(leg.outcome || leg.selection || '').trim();
+                  // Jackpot legs store the normalized 1/X/2 pick in outcome_key;
+                  // selection is only the human-readable team/Draw label.
+                  const prediction = String(leg.outcome_key || leg.outcome || '').trim().toUpperCase();
                   if (prediction === actualOutcome) {
                     correctCount++;
                   }
@@ -5505,6 +5753,7 @@ function App() {
                     {bet.status === 'Lost' && '✗ Lost'}
                     {bet.status === 'Pending' && '◷ Pending'}
                     {bet.status === 'Cancelled' && '⊘ Cancelled'}
+                    {bet.status === 'Cashed out' && '↗ Cashed out'}
                   </span>
                 </div>
               </div>
@@ -5561,7 +5810,9 @@ function App() {
                     let isCorrect = null;
                     
                     // Get the actual prediction value (1, X, or 2)
-                    const prediction = String(leg.outcome || leg.selection || '').trim();
+                    // Compare normalized outcome keys (1/X/2), not the display
+                    // label stored in selection (team name or "Draw").
+                    const prediction = String(leg.outcome_key || leg.outcome || '').trim().toUpperCase();
                     
                     // Determine what to display for the prediction
                     let predictionDisplay = prediction;
@@ -5630,6 +5881,7 @@ function App() {
       </div>
     </Dialog>
 
+    <Dialog open={pendingOddsConfirmation} onClose={() => setPendingOddsConfirmation(false)} className="odds-confirm-modal" labelledBy="odds-confirm-title"><div className="odds-confirm-modal__panel"><p className="eyebrow eyebrow--small">ODDS UPDATED</p><h2 id="odds-confirm-title">Review changed odds</h2><p>One or more selections changed while you were preparing this bet. Confirm that you accept the latest odds before placing it.</p><div className="odds-confirm-modal__actions"><button className="button button--outline" type="button" onClick={() => setPendingOddsConfirmation(false)}>Review slip</button><button className="button button--primary" type="button" onClick={() => { setPendingOddsConfirmation(false); placeBet(true); }}>Accept latest odds</button></div></div></Dialog>
     <Dialog open={shareSlipModal} onClose={() => setShareSlipModal(false)} className="share-slip-modal" labelledBy="share-slip-title"><div className="share-slip-modal__panel"><button className="share-slip-modal__close" type="button" aria-label="Close share options" onClick={() => setShareSlipModal(false)}>×</button><p className="eyebrow eyebrow--small">SHARE BET SLIP</p><h2 id="share-slip-title">Share your bet slip</h2><p className="share-slip-modal__intro">Share your bet slip with friends via WhatsApp, SMS, or copy the link.</p><div className="share-slip-preview"><h3>Your Selections</h3><ul className="share-slip-picks">{picks.map((pick, index) => <li key={index}><span className="share-slip-pick__match">{pick.match}</span><span className="share-slip-pick__selection">{pick.pick} @ {Number(pick.odds).toFixed(2)}</span></li>)}</ul><div className="share-slip-summary"><div><span>Total Odds</span><strong>{picks.reduce((product, pick) => product * Number(pick.odds || 1), 1).toFixed(2)}</strong></div><div><span>Stake</span><strong>{kes(Number(stake))}</strong></div><div><span>Potential Return</span><strong>{kes(Number(stake) * picks.reduce((product, pick) => product * Number(pick.odds || 1), 1))}</strong></div></div></div><div className="share-slip-actions"><button className="button button--primary" type="button" onClick={shareViaWhatsApp}>Share via WhatsApp</button><button className="button button--outline" type="button" onClick={shareViaSMS}>Share via SMS</button><button className="button button--outline" type="button" onClick={copyShareCode}>Copy Link</button></div></div></Dialog>
 
     <div className={`toast${toast ? ' is-visible' : ''}`} role="status" aria-live="polite">{toast}</div>
@@ -5642,21 +5894,30 @@ function providerDayOf(value) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
-function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage, referralEntries, referralCounts, referralHistory, referralLoading, referralError, referralCopyStatus, copyReferralLink, referralReward, referralPool, referralPrizes }) {
+function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile, changePassword, signOut, openWallet, balance, bonusBalance, transactions: rawTransactions, bets, sportsBookResults, betFilter, setBetFilter, deletePendingBet, expandedBetIds, setExpandedBetIds, transactionPage, setTransactionPage, accountPage, setAccountPage, referralEntries, referralCounts, referralHistory, referralLoading, referralError, referralCopyStatus, copyReferralLink, referralReward, referralPool, referralPrizes, notificationPreferences, updateNotificationPreferences, cashOutBet, reportBetIssue }) {
   const transactions = getPlayerTransactionHistory(rawTransactions);
   const [legStatuses, setLegStatuses] = useState({});
   const [refreshWarning, setRefreshWarning] = useState('');
+  const [legStatusUpdatedAt, setLegStatusUpdatedAt] = useState(null);
+  const [betSearch, setBetSearch] = useState('');
   
   // Define selectionsFor function first
   const selectionsFor = (bet) => Array.isArray(bet.bet_legs) && bet.bet_legs.length ? bet.bet_legs : String(bet.selection || 'Selection details unavailable').split('|').map((selection) => ({ selection: selection.trim() }));
   
   useEffect(() => {
     let alive = true;
-    const expanded = bets.filter((bet) => expandedBetIds.includes(String(bet.id)));
-    if (!expanded.length) { setRefreshWarning(''); return () => { alive = false; }; }
+    // Refresh every pending bet so the summary can show live progress (for
+    // example, 1/3 events won) even before the user expands its details.
+    // Expanded bets are also tracked so their final/live leg status remains
+    // available in the detail cards.
+    const trackedBets = bets.filter((bet) => (
+      bet.status === 'Pending' || expandedBetIds.includes(String(bet.id))
+    ));
+    if (!trackedBets.length) { setRefreshWarning(''); return () => { alive = false; }; }
     const refresh = async () => {
-      const sportsLegs = expanded.flatMap((bet) => (bet.bet_legs || []).filter((leg) => leg.category !== 'Virtuals').map((leg) => ({ bet, leg })));
-      const liveIds = [...new Set(sportsLegs.filter(({ bet, leg }) => bet.status === 'Pending' && leg.sport_id).map(({ leg }) => String(leg.sport_id)))];
+      const sportsLegs = trackedBets.flatMap((bet) => (bet.bet_legs || []).filter((leg) => leg.category !== 'Virtuals').map((leg) => ({ bet, leg })));
+      const pendingSportsLegs = sportsLegs.filter(({ bet }) => bet.status === 'Pending');
+      const liveIds = [...new Set(pendingSportsLegs.map(({ leg }) => String(leg.sport_id || leg.sportId || '')))].filter((id) => id || pendingSportsLegs.some(({ leg }) => !leg.sport_id && !leg.sportId));
       const today = providerDay();
       const dates = [...new Set(sportsLegs.flatMap(({ leg }) => {
         const date = /^(\d{4}-\d{2}-\d{2})/.exec(String(leg.start_time || ''))?.[1];
@@ -5671,7 +5932,7 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
       const liveMatches = liveResults.flat();
       const finalResults = fullTimeResults.flat();
       const next = {};
-      expanded.forEach((bet) => {
+      trackedBets.forEach((bet) => {
         const legs = Array.isArray(bet.bet_legs) ? bet.bet_legs : [];
         let virtualLegIndex = 0;
         legs.forEach((leg, index) => {
@@ -5696,13 +5957,16 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
             } else if (bet.result) next[key] = `Full time · Result ${String(bet.result).split(' | ')[virtualLegIndex - 1] || ''}`;
             return;
           }
-          const matchId = String(leg.match_id || '');
-          const sportId = String(leg.sport_id || '');
-          const saved = sportsBookResults.find((result) => String(result.matchId) === matchId && (!sportId || !result.sportId || String(result.sportId) === sportId));
+          const matchId = String(leg.match_id || leg.matchId || leg.parent_match_id || leg.game_id || '');
+          const sportId = String(leg.sport_id || leg.sportId || '');
+          // Match IDs are the canonical key. Some provider result rows omit or
+          // normalize sport IDs differently, so a valid ID match must not be
+          // rejected solely because the sport representation changed.
+          const saved = sportsBookResults.find((result) => String(result.matchId || result.match_id || result.parent_match_id || result.game_id || '') === matchId);
           if (saved) { next[key] = `Full time · ${saved.score}`; return; }
-          const result = finalResults.find((item) => item.matchId === matchId && (!sportId || !item.sportId || item.sportId === sportId));
+          const result = finalResults.find((item) => String(item.matchId || item.match_id || item.parent_match_id || item.game_id || '') === matchId);
           if (result) { next[key] = `${result.statusLabel === 'AP' ? 'After penalties' : 'Full time'} · ${result.score}`; return; }
-          const live = liveMatches.find((item) => String(item.parent_match_id || item.game_id || '') === matchId && (!sportId || String(item.sport_id || '') === sportId));
+          const live = liveMatches.find((item) => String(item.parent_match_id || item.game_id || item.match_id || item.matchId || '') === matchId && (!sportId || String(item.sport_id || item.sportId || '') === sportId));
           if (live) {
             const status = matchStatus(live);
             const score = finalScore(live);
@@ -5714,14 +5978,23 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
         });
       });
       setLegStatuses((previous) => ({ ...previous, ...next }));
+      setLegStatusUpdatedAt(new Date());
       setRefreshWarning(failures.length ? 'Some match results could not be refreshed. Saved results are still shown where available.' : '');
     };
     refresh();
-    return () => { alive = false; };
+    const refreshTimer = window.setInterval(refresh, HISTORY_CACHE_TTL.live);
+    return () => {
+      alive = false;
+      window.clearInterval(refreshTimer);
+    };
   }, [bets, expandedBetIds, sportsBookResults]);
   const deposits = transactions.filter((item) => item.type === 'Deposit' && item.status === 'Completed').reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const normalBets = bets.filter((bet) => bet.category !== 'Jackpots' && bet.category !== 'Virtuals');
-  const filteredBets = normalBets.filter((bet) => betFilter === 'All' || bet.status === betFilter);
+  const filteredBets = normalBets.filter((bet) => {
+    const query = betSearch.trim().toLowerCase();
+    const haystack = [bet.id, bet.market, bet.selection, ...(bet.bet_legs || []).flatMap((leg) => [leg.match_id, leg.matchId, leg.home_team, leg.away_team, leg.selection])].join(' ').toLowerCase();
+    return (betFilter === 'All' || bet.status === betFilter) && (!query || haystack.includes(query));
+  });
   
   // Helper function to evaluate if a leg won based on score and selection
   const evaluateLegOutcome = (leg, scoreText) => {
@@ -5732,15 +6005,15 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
     const homeScore = Number(scoreMatch[1]);
     const awayScore = Number(scoreMatch[2]);
     const totalGoals = homeScore + awayScore;
-    const market = String(leg.market || '').toLowerCase().trim();
-    const selection = String(leg.selection || '').toLowerCase().trim();
-    const outcomeKey = String(leg.outcome_key || '').toLowerCase().trim();
+    const market = String(leg.market || leg.market_name || '').toLowerCase().trim();
+    const selection = String(leg.selection || '').toLowerCase().replace(/\s*@\s*\d+(?:\.\d+)?/g, '').trim();
+    const outcomeKey = String(leg.outcome_key || leg.outcomeKey || '').toLowerCase().trim();
     
     // Determine actual match result
     const matchResult = homeScore > awayScore ? '1' : homeScore < awayScore ? '2' : 'x';
     
     // 1X2 / Match Winner / Full Time Result
-    if (/1\s*x\s*2|match\s*odds|match\s*winner|winner|full.?time\s*result|3way|three\s*way/i.test(market)) {
+    if (/1\s*x\s*2|match\s*(?:odds|winner|result)|winner|full.?time\s*result|3way|three\s*way/i.test(market)) {
       // Check outcome_key first, then fall back to selection text
       let userPick = outcomeKey || selection;
       
@@ -5756,9 +6029,9 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
       }
       
       // Try to extract from selection text like "Arsenal @ 2.50"
-      if (/1|home/i.test(selection)) return matchResult === '1';
-      if (/2|away/i.test(selection)) return matchResult === '2';
-      if (/x|draw/i.test(selection)) return matchResult === 'x';
+      if (/^(?:1|home)\b/i.test(selection)) return matchResult === '1';
+      if (/^(?:2|away)\b/i.test(selection)) return matchResult === '2';
+      if (/^(?:x|draw)\b/i.test(selection)) return matchResult === 'x';
       
       return null;
     }
@@ -5865,7 +6138,7 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
       <div className="account-card bet-history-card">
         <div className="account-card__heading">
           <div><h3>Bet history</h3><span>{betFilter === 'All' ? `${normalBets.length} bets` : `${filteredBets.length} of ${normalBets.length} bets`}</span></div>
-          <label className="bet-history-filter" htmlFor="bet-history-filter">Filter<select id="bet-history-filter" value={betFilter} onChange={(event) => { setBetFilter(event.target.value); setAccountPage(1); }}><option>All</option><option>Pending</option><option>Won</option><option>Lost</option><option>Cancelled</option></select></label>
+          <div className="bet-history-controls"><label className="bet-history-filter" htmlFor="bet-history-search">Search<input id="bet-history-search" type="search" placeholder="Bet ID, game ID or team" value={betSearch} onChange={(event) => { setBetSearch(event.target.value); setAccountPage(1); }} /></label><label className="bet-history-filter" htmlFor="bet-history-filter">Filter<select id="bet-history-filter" value={betFilter} onChange={(event) => { setBetFilter(event.target.value); setAccountPage(1); }}><option>All</option><option>Pending</option><option>Won</option><option>Lost</option><option>Cancelled</option></select></label></div>
         </div>
         <div className="bet-history-cards">
           {visibleBets.length ? visibleBets.map((bet) => {
@@ -5879,22 +6152,30 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
               ? stakeAmount * (bet.bonus_stake > 0 ? Math.max(combinedOdds - 1, 0) : combinedOdds)
               : null;
             const fixtureStarted = hasStartedBetFixture(bet);
-            const wonSelections = selections.filter((s, i) => {
-              const status = legStatuses[`${bet.id}:${i}`] || '';
-              const leg = bet.bet_legs?.[i];
+            const progressStatuses = selections.map((selection, index) => legStatuses[`${bet.id}:${index}`] || '');
+            const confirmedCount = progressStatuses.filter((status) => /Full time|After penalties|Won|Lost/i.test(status)).length;
+            const liveCount = progressStatuses.filter((status) => /^LIVE/i.test(status)).length;
+            const timelineCurrent = bet.status === 'Won' || bet.status === 'Lost' || bet.status === 'Cancelled'
+              ? `Settled · ${bet.status}`
+              : liveCount ? `${liveCount} live · ${confirmedCount}/${selections.length} confirmed`
+              : confirmedCount ? `${confirmedCount}/${selections.length} confirmed · settlement pending` : 'Waiting for kickoff';
+            const legOutcome = (selection, index) => {
+              const status = legStatuses[`${bet.id}:${index}`] || '';
+              const leg = bet.bet_legs?.[index] || selection;
               
               // If bet is already settled, use the settled status
-              if (bet.status === 'Won') return !status.includes('Lost');
-              if (bet.status === 'Lost' || bet.status === 'Cancelled') return false;
+              if (bet.status === 'Won') return true;
+              if (bet.status === 'Cancelled') return null;
               
               // For pending bets, evaluate based on score
               if (leg && status) {
                 const outcome = evaluateLegOutcome(leg, status);
-                return outcome === true; // Only count definite wins
+                return outcome;
               }
-              
-              return false;
-            }).length;
+              return null;
+            };
+            const wonSelections = selections.filter((selection, index) => legOutcome(selection, index) === true).length;
+            const lostSelections = selections.filter((selection, index) => legOutcome(selection, index) === false).length;
             
             return <article key={bet.id} className={`bet-card bet-card--${bet.status.toLowerCase()}`}>
               {/* Card Header */}
@@ -5910,6 +6191,7 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
                     {bet.status === 'Lost' && '✗ Lost'}
                     {bet.status === 'Pending' && '◷ Pending'}
                     {bet.status === 'Cancelled' && '⊘ Cancelled'}
+                    {bet.status === 'Cashed out' && '↗ Cashed out'}
                   </span>
                   {bet.status === 'Pending' && (
                     <button 
@@ -5945,6 +6227,10 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
                   <span className="bet-card__summary-label">Events Won</span>
                   <strong className="bet-card__summary-value">{wonSelections}/{selections.length}</strong>
                 </div>
+                <div className="bet-card__summary-item">
+                  <span className="bet-card__summary-label">Events Lost</span>
+                  <strong className="bet-card__summary-value">{lostSelections}/{selections.length}</strong>
+                </div>
                 <button 
                   className="bet-card__expand-btn" 
                   type="button" 
@@ -5954,6 +6240,13 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
                   {expanded ? '▲ Hide Details' : '▼ View Details'}
                 </button>
               </div>
+              <div className="bet-status-timeline" aria-label="Bet status timeline">
+                <span className="bet-status-timeline__step is-done">Placed</span><span className="bet-status-timeline__connector" />
+                <span className={`bet-status-timeline__step${liveCount || confirmedCount ? ' is-active' : ''}`}>{timelineCurrent}</span><span className="bet-status-timeline__connector" />
+                <span className={`bet-status-timeline__step${bet.status !== 'Pending' ? ' is-done' : ''}`}>{bet.status === 'Pending' ? 'Settlement pending' : 'Settled'}</span>
+                {legStatusUpdatedAt && <small className="bet-status-timeline__updated">Updated {legStatusUpdatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · auto-refresh 30s</small>}
+              </div>
+              {bet.status === 'Pending' && liveCount > 0 && <button className="button button--outline bet-card__cashout" type="button" onClick={() => cashOutBet(bet)}>Cash out live bet</button>}
               
               {/* Selection Cards - Only show when expanded */}
               {expanded && <div className="bet-card__selections">
@@ -5965,9 +6258,10 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
                   let isWon = false;
                   let isLost = false;
                   
-                  if (bet.status === 'Won') {
+                  const normalizedBetStatus = String(bet.status || '').trim().toLowerCase();
+                  if (normalizedBetStatus === 'won') {
                     isWon = true;
-                  } else if (bet.status === 'Lost' || bet.status === 'Cancelled') {
+                  } else if (normalizedBetStatus === 'lost' || normalizedBetStatus === 'cancelled') {
                     isLost = true;
                   } else if (leg && selectionStatus) {
                     // Pending bet - evaluate based on score
@@ -6018,6 +6312,7 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
                           {formatStartTime(selection.start_time)}
                         </span>
                       </div>
+                      {(selection.match_id || selection.matchId || selection.sport_id || selection.sportId) && <small className="selection-card__diagnostic">Match ID: {selection.match_id || selection.matchId || '—'}{(selection.sport_id || selection.sportId) ? ` · Sport: ${selection.sport_id || selection.sportId}` : ''}</small>}
                       
                       {selectionStatus && (
                         <div className="selection-card__status">
@@ -6029,6 +6324,7 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
                 })}
               </div>}
               
+              {expanded && <button className="bet-card__dispute" type="button" onClick={() => reportBetIssue(bet)}>Report a result issue</button>}
               {expanded && refreshWarning && <p className="bet-card__warning" role="status">{refreshWarning}</p>}
             </article>;
           }) : (
@@ -6040,7 +6336,7 @@ function AccountPage({ account, loading, accountTab, setAccountTab, saveProfile,
         <Pagination page={accountPage} count={filteredBets.length} onChange={setAccountPage} label="Bet history pages" />
       </div>
     </div>}
-    {accountTab === 'profile' && <div className="account-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">PROFILE</p><h3>Account details</h3><form className="account-form" onSubmit={saveProfile}><label htmlFor="profile-name">Full name</label><input id="profile-name" name="name" type="text" defaultValue={account.name || ''} required /><label htmlFor="profile-email">Email address</label><input id="profile-email" name="email" type="email" defaultValue={account.email || ''} required /><label htmlFor="profile-phone">Registered mobile number</label><input id="profile-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={account.phone || ''} placeholder="0712 345 678" required /><button className="button button--primary" type="submit">Save profile</button></form></div></div>}
+    {accountTab === 'profile' && <div className="account-panel account-profile-panel"><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">PROFILE</p><h3>Account details</h3><form className="account-form" onSubmit={saveProfile}><label htmlFor="profile-name">Full name</label><input id="profile-name" name="name" type="text" defaultValue={account.name || ''} required /><label htmlFor="profile-email">Email address</label><input id="profile-email" name="email" type="email" defaultValue={account.email || ''} required /><label htmlFor="profile-phone">Registered mobile number</label><input id="profile-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={account.phone || ''} placeholder="0712 345 678" required /><button className="button button--primary" type="submit">Save profile</button></form></div><div className="account-card account-card--narrow account-password-card"><p className="eyebrow eyebrow--small">SECURITY</p><h3>Change password</h3><p className="account-panel__intro">Use a strong password you do not use on another website.</p><form className="account-form" onSubmit={changePassword}><label htmlFor="profile-current-password">Current password</label><input id="profile-current-password" name="currentPassword" type="password" autoComplete="current-password" required /><label htmlFor="profile-new-password">New password</label><input id="profile-new-password" name="newPassword" type="password" autoComplete="new-password" minLength="8" required /><label htmlFor="profile-confirm-password">Confirm new password</label><input id="profile-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength="8" required /><p className="account-form__note">At least 8 characters. You will stay signed in after the change.</p><button className="button button--primary" type="submit">Change password</button></form></div><div className="account-card account-card--narrow"><p className="eyebrow eyebrow--small">NOTIFICATIONS</p><h3>Notification preferences</h3>{[['wins','Bet wins'],['settlement','Bet settlement updates'],['wallet','Deposit and withdrawal updates']].map(([key,label]) => <label className="preference-toggle" key={key}><input type="checkbox" checked={notificationPreferences[key]} onChange={(event) => updateNotificationPreferences({ ...notificationPreferences, [key]: event.target.checked })} /><span>{label}</span></label>)}</div></div>}
     {accountTab === 'limits' && <ResponsibleGamingPanel />}
     {accountTab === 'referrals' && <ReferralPanel 
       account={account} 
