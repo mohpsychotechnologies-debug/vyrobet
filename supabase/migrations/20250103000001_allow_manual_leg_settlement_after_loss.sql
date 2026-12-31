@@ -123,12 +123,8 @@ BEGIN
 END;
 $$;
 
--- Grant permissions
+-- Grant permissions (the function can be called with 3 or 4 parameters due to default value)
 GRANT EXECUTE ON FUNCTION admin_settle_bet_leg(BIGINT, INTEGER, TEXT, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION admin_settle_bet_leg(BIGINT, INTEGER, TEXT, BOOLEAN) TO service_role;
-
--- Keep backwards compatibility with old 3-parameter signature (defaults to auto_finalize = true)
-GRANT EXECUTE ON FUNCTION admin_settle_bet_leg(BIGINT, INTEGER, TEXT) TO authenticated;
-GRANT EXECUTE ON FUNCTION admin_settle_bet_leg(BIGINT, INTEGER, TEXT) TO service_role;
 
 COMMENT ON FUNCTION admin_settle_bet_leg IS 'Settle one accumulator leg. Set p_auto_finalize=false to continue marking legs after a loss for record-keeping.';
